@@ -98,9 +98,9 @@ export const FullScreenPlayer: React.FC<FullScreenPlayerProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col text-white overflow-hidden"
+      className="fixed inset-0 z-50 flex flex-col text-white overflow-hidden bg-[#121212]"
       style={{
-        background: `radial-gradient(circle at 25% 15%, ${currentTrack.accentColor}66 0%, #161616 52%, #121212 100%)`,
+        background: `radial-gradient(circle at 25% 15%, ${currentTrack.accentColor}33 0%, #141414 48%, #121212 100%)`,
       }}
     >
       {/* Top Bar: Playing From Header */}
@@ -142,10 +142,10 @@ export const FullScreenPlayer: React.FC<FullScreenPlayerProps> = ({
           <button
             key={tab.id}
             onClick={() => setFullScreenTab(tab.id)}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer border ${
               fullScreenTab === tab.id
-                ? 'bg-white text-black'
-                : 'bg-black/30 text-white/80 hover:bg-black/50 hover:text-white'
+                ? 'bg-white text-black border-white'
+                : 'bg-[#1E1E1E]/95 text-white/90 border-white/15 hover:bg-[#2A2A2A] hover:text-white'
             }`}
           >
             {tab.label}
@@ -221,7 +221,7 @@ export const FullScreenPlayer: React.FC<FullScreenPlayerProps> = ({
                 </div>
 
                 {/* Credits Card */}
-                <div className="bg-black/35 border border-white/10 rounded-xl p-5 space-y-4">
+                <div className="bg-[#181818]/95 backdrop-blur-md border border-white/12 rounded-xl p-5 space-y-4 shadow-xl">
                   <div className="flex items-center justify-between">
                     <h3 className="text-sm font-bold text-white">Credits</h3>
                     {credits.year && <span className="text-xs text-white/55 tabular-nums">{credits.year}</span>}
@@ -276,7 +276,7 @@ export const FullScreenPlayer: React.FC<FullScreenPlayerProps> = ({
           )}
 
           {fullScreenTab === 'lyrics' && (
-            <div className="h-[calc(100vh-300px)] min-h-[360px]">
+            <div className="h-[calc(100vh-300px)] min-h-[360px] bg-[#181818]/95 backdrop-blur-md border border-white/12 rounded-2xl p-4 sm:p-6 shadow-2xl">
               <LyricsView />
             </div>
           )}
@@ -312,7 +312,7 @@ export const FullScreenPlayer: React.FC<FullScreenPlayerProps> = ({
               </div>
 
               {/* Current Track */}
-              <div className="bg-black/35 border border-[#1DB954]/30 rounded-xl p-3 flex items-center gap-3">
+              <div className="bg-[#181818]/95 backdrop-blur-md border border-[#1DB954]/35 rounded-xl p-3 flex items-center gap-3">
                 <ArtworkImage src={currentTrack.artworkUrl} alt={currentTrack.title} className="w-12 h-12" />
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-semibold text-[#1DB954]">Now Playing</p>
@@ -383,7 +383,7 @@ export const FullScreenPlayer: React.FC<FullScreenPlayerProps> = ({
           )}
 
           {fullScreenTab === 'eq' && (
-            <div className="max-w-xl mx-auto bg-black/35 border border-white/10 rounded-xl p-5">
+            <div className="max-w-xl mx-auto bg-[#181818]/95 backdrop-blur-md border border-white/12 rounded-xl p-5 shadow-xl">
               <EqualizerPanel />
             </div>
           )}
@@ -391,7 +391,7 @@ export const FullScreenPlayer: React.FC<FullScreenPlayerProps> = ({
       </div>
 
       {/* Bottom Full-Screen Transport Controls */}
-      <div className="px-4 sm:px-8 py-4 bg-black/45 border-t border-white/10 shrink-0">
+      <div className="px-4 sm:px-8 py-4 bg-[#121212]/95 backdrop-blur-md border-t border-white/12 shrink-0">
         <div className="max-w-3xl mx-auto space-y-3">
           {/* Seek Bar */}
           <div className="flex items-center gap-3">
