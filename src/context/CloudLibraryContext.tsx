@@ -209,6 +209,45 @@ export const CloudLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [settings, setSettings] = useState<UserSettings>(initialGuest.settings);
 
   const toastTimerRef = useRef<number | null>(null);
+  const shardIdsByPrimaryRef = useRef<Map<string, string[]>>(new Map());
+
+  const mergePlaylistShards = useCallback((rawList: Playlist[]): Playlist[] => {
+    const SHARD_PREFIX = '__shard_of:';
+    const primaries: Playlist[] = [];
+    const shardsByParent = new Map<string, Array<{ part: number; pl: Playlist }>>();
+
+    for (const pl of rawList) {
+      const desc = typeof pl.description === 'string' ? pl.description : '';
+      if (desc.startsWith(SHARD_PREFIX)) {
+        const rest = desc.slice(SHARD_PREFIX.length);
+        const [parentId, partStr] = rest.split(':');
+        const part = Number.parseInt(partStr || '2', 10) || 2;
+        if (parentId) {
+          const arr = shardsByParent.get(parentId) || [];
+          arr.push({ part, pl });
+          shardsByParent.set(parentId, arr);
+          continue;
+        }
+      }
+      primaries.push(pl);
+    }
+
+    const nextShardMap = new Map<string, string[]>();
+    const merged = primaries.map((primary) => {
+      const shards = shardsByParent.get(primary.id);
+      if (!shards || shards.length === 0) return primary;
+      shards.sort((a, b) => a.part - b.part);
+      nextShardMap.set(
+        primary.id,
+        shards.map((s) => s.pl.id)
+      );
+      const mergedTracks = [...primary.tracks, ...shards.flatMap((s) => s.pl.tracks)];
+      return { ...primary, tracks: mergedTracks };
+    });
+
+    shardIdsByPrimaryRef.current = nextShardMap;
+    return merged;
+  }, []);
   const settingsDebounceRef = useRef<number | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -338,7 +377,7 @@ export const CloudLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
           query(collection(db, plPath), where('ownerId', '==', uid), limit(100)),
           (snap) => {
             const list: Playlist[] = snap.docs.map((d) => d.data() as Playlist);
-            setPlaylists(list);
+            setPlaylists(mergePlaylistShards(list));
             setSyncing(false);
           },
           (err) => handleFirestoreError(err, OperationType.LIST, plPath)
@@ -440,11 +479,78 @@ export const CloudLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
   // =========================================================================
   // Playlists CRUD
   // =========================================================================
+  const syncShardedTracksToFirestore = useCallback(
+    async (activeUid: string, primary: Playlist, allTracks: PlaylistTrackCompact[]) => {
+      const chunks: PlaylistTrackCompact[][] = [];
+      for (let i = 0; i < allTracks.length; i += 200) {
+        chunks.push(allTracks.slice(i, i + 200));
+      }
+      if (chunks.length === 0) chunks.push([]);
+
+      const primaryPath = `users/${activeUid}/playlists/${primary.id}`;
+      try {
+        await updateDoc(doc(db, 'users', activeUid, 'playlists', primary.id), {
+          tracks: chunks[0],
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, primaryPath);
+      }
+
+      const existingShards = new Set(shardIdsByPrimaryRef.current.get(primary.id) || []);
+      const desiredShards = new Set<string>();
+
+      for (let k = 1; k < chunks.length; k++) {
+        const partNum = k + 1;
+        const shardId = sanitizeId(`${primary.id.slice(0, 115)}__part${partNum}`, 'pl');
+        desiredShards.add(shardId);
+        const shardPath = `users/${activeUid}/playlists/${shardId}`;
+        try {
+          if (existingShards.has(shardId)) {
+            await updateDoc(doc(db, 'users', activeUid, 'playlists', shardId), {
+              tracks: chunks[k],
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            await setDoc(doc(db, 'users', activeUid, 'playlists', shardId), {
+              id: shardId,
+              ownerId: activeUid,
+              name: clampString(`${primary.name} (Part ${partNum})`, 120),
+              description: `__shard_of:${primary.id}:${partNum}`,
+              coverUrl: clampString(primary.coverUrl || '', 600),
+              coverGradient: clampString(primary.coverGradient || '', 120),
+              folderId: '',
+              excludeFromTaste: false,
+              tracks: chunks[k],
+              hiddenTrackIds: [],
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        } catch (err) {
+          handleFirestoreError(err, OperationType.WRITE, shardPath);
+        }
+      }
+
+      for (const oldShardId of existingShards) {
+        if (!desiredShards.has(oldShardId)) {
+          try {
+            await deleteDoc(doc(db, 'users', activeUid, 'playlists', oldShardId));
+          } catch {
+            // Ignore cleanup failure on removed shard
+          }
+        }
+      }
+    },
+    []
+  );
+
   const createPlaylist = useCallback(
     async (name: string, description = '', initialTracks: Track[] = [], folderId = ''): Promise<Playlist> => {
       const id = sanitizeId(`pl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, 'pl');
-      const compactTracks = initialTracks.slice(0, 200).map(toCompactTrack);
-      const coverUrl = compactTracks[0]?.artworkUrl || COVER_ART.solarPulse;
+      const allCompactTracks = initialTracks.map(toCompactTrack);
+      const firstChunk = allCompactTracks.slice(0, 200);
+      const coverUrl = allCompactTracks[0]?.artworkUrl || COVER_ART.solarPulse;
       const playlistObj: Playlist = {
         id,
         ownerId: uid || 'guest',
@@ -454,7 +560,7 @@ export const CloudLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
         coverGradient: 'from-emerald-700/70 to-[#121212]',
         folderId: clampString(folderId, 128),
         excludeFromTaste: false,
-        tracks: compactTracks,
+        tracks: firstChunk,
         hiddenTrackIds: [],
       };
 
@@ -466,14 +572,32 @@ export const CloudLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
+          for (let i = 200, partNum = 2; i < allCompactTracks.length; i += 200, partNum++) {
+            const shardId = sanitizeId(`${id.slice(0, 115)}__part${partNum}`, 'pl');
+            const shardChunk = allCompactTracks.slice(i, i + 200);
+            await setDoc(doc(db, 'users', uid, 'playlists', shardId), {
+              id: shardId,
+              ownerId: uid,
+              name: clampString(`${playlistObj.name} (Part ${partNum})`, 120),
+              description: `__shard_of:${id}:${partNum}`,
+              coverUrl: playlistObj.coverUrl,
+              coverGradient: playlistObj.coverGradient,
+              folderId: '',
+              excludeFromTaste: false,
+              tracks: shardChunk,
+              hiddenTrackIds: [],
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
         } catch (err) {
           handleFirestoreError(err, OperationType.CREATE, path);
         }
       } else {
-        setPlaylists((prev) => [playlistObj, ...prev]);
+        setPlaylists((prev) => [{ ...playlistObj, tracks: allCompactTracks }, ...prev]);
       }
-      showToast(`Created playlist "${playlistObj.name}"`);
-      return playlistObj;
+      showToast(`Created playlist "${playlistObj.name}" (${allCompactTracks.length} tracks)`);
+      return { ...playlistObj, tracks: allCompactTracks };
     },
     [uid, profileReady, showToast]
   );
@@ -526,6 +650,10 @@ export const CloudLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
         const path = `users/${uid}/playlists/${playlistId}`;
         try {
           await deleteDoc(doc(db, 'users', uid, 'playlists', playlistId));
+          const shardIds = shardIdsByPrimaryRef.current.get(playlistId) || [];
+          for (const shardId of shardIds) {
+            await deleteDoc(doc(db, 'users', uid, 'playlists', shardId)).catch(() => {});
+          }
         } catch (err) {
           handleFirestoreError(err, OperationType.DELETE, path);
         }
@@ -546,23 +674,15 @@ export const CloudLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
         showToast(`Already in "${target.name}"`);
         return;
       }
-      const nextTracks: PlaylistTrackCompact[] = [...target.tracks, compact].slice(0, 200);
+      const nextTracks: PlaylistTrackCompact[] = [...target.tracks, compact];
       if (uid && profileReady) {
-        const path = `users/${uid}/playlists/${playlistId}`;
-        try {
-          await updateDoc(doc(db, 'users', uid, 'playlists', playlistId), {
-            tracks: nextTracks,
-            updatedAt: serverTimestamp(),
-          });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, path);
-        }
+        await syncShardedTracksToFirestore(uid, target, nextTracks);
       } else {
         setPlaylists((prev) => prev.map((p) => (p.id === playlistId ? { ...p, tracks: nextTracks } : p)));
       }
       showToast(`Added "${track.title}" to ${target.name}`);
     },
-    [playlists, uid, profileReady, showToast]
+    [playlists, uid, profileReady, showToast, syncShardedTracksToFirestore]
   );
 
   const removeTrackFromPlaylist = useCallback(
@@ -571,21 +691,13 @@ export const CloudLibraryProvider: React.FC<{ children: React.ReactNode }> = ({ 
       if (!target) return;
       const nextTracks = target.tracks.filter((t) => t.id !== trackId);
       if (uid && profileReady) {
-        const path = `users/${uid}/playlists/${playlistId}`;
-        try {
-          await updateDoc(doc(db, 'users', uid, 'playlists', playlistId), {
-            tracks: nextTracks,
-            updatedAt: serverTimestamp(),
-          });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, path);
-        }
+        await syncShardedTracksToFirestore(uid, target, nextTracks);
       } else {
         setPlaylists((prev) => prev.map((p) => (p.id === playlistId ? { ...p, tracks: nextTracks } : p)));
       }
       showToast('Removed from playlist');
     },
-    [playlists, uid, profileReady, showToast]
+    [playlists, uid, profileReady, showToast, syncShardedTracksToFirestore]
   );
 
   const toggleHideTrackInPlaylist = useCallback(
