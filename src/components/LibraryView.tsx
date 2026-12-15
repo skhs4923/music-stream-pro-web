@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import {
   BarChart3,
   Clock,
+  Disc3,
   Download,
   Folder,
   FolderPlus,
@@ -43,6 +44,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onNavigate, onEditPlay
   const [newFolderName, setNewFolderName] = useState('');
   const [showNewPlaylistInput, setShowNewPlaylistInput] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState('');
+  const [showSpotifyInput, setShowSpotifyInput] = useState(false);
+  const [spotifyUrl, setSpotifyUrl] = useState('');
+  const [importingSpotify, setImportingSpotify] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -74,6 +78,29 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onNavigate, onEditPlay
     await createFolder(newFolderName.trim());
     setNewFolderName('');
     setShowNewFolderInput(false);
+  };
+
+  const handleImportSpotify = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const url = spotifyUrl.trim();
+    if (!url || importingSpotify) return;
+    setImportingSpotify(true);
+    try {
+      const resp = await fetch(`/api/import-spotify?url=${encodeURIComponent(url)}`);
+      const data = await resp.json();
+      if (!resp.ok || !Array.isArray(data.tracks) || data.tracks.length === 0) {
+        throw new Error(data.error || 'No tracks found in Spotify playlist');
+      }
+      const created = await createPlaylist(data.name || 'Spotify Playlist', 'Imported from Spotify', data.tracks);
+      setSpotifyUrl('');
+      setShowSpotifyInput(false);
+      showToast(`Imported "${created.name}" (${data.tracks.length} tracks)`);
+      onNavigate({ view: 'playlist', playlistId: created.id });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not import Spotify playlist (make sure it is public).');
+    } finally {
+      setImportingSpotify(false);
+    }
   };
 
   const rootPlaylists = playlists.filter((p) => !p.folderId);
@@ -110,6 +137,13 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onNavigate, onEditPlay
           >
             <Upload className="w-4 h-4 text-[#1DB954]" />
             Import M3U / JSON / CSV
+          </button>
+          <button
+            onClick={() => setShowSpotifyInput((v) => !v)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#282828] hover:bg-[#343434] text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+          >
+            <Disc3 className="w-4 h-4 text-[#1DB954]" />
+            Import from Spotify
           </button>
           <input
             ref={fileInputRef}
@@ -158,6 +192,26 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onNavigate, onEditPlay
             className="px-4 py-2 rounded-lg bg-white text-black text-xs font-bold cursor-pointer"
           >
             Add Folder
+          </button>
+        </form>
+      )}
+
+      {showSpotifyInput && (
+        <form onSubmit={handleImportSpotify} className="flex flex-wrap gap-2 max-w-xl bg-[#181818] p-3 rounded-xl border border-white/10">
+          <input
+            type="url"
+            value={spotifyUrl}
+            onChange={(e) => setSpotifyUrl(e.target.value)}
+            placeholder="Paste public Spotify playlist URL (https://open.spotify.com/playlist/...)..."
+            autoFocus
+            className="flex-1 min-w-[220px] bg-[#121212] border border-white/10 rounded-lg px-3 py-2 text-sm text-white placeholder-[#727272] focus:outline-none focus:border-[#1DB954]"
+          />
+          <button
+            type="submit"
+            disabled={importingSpotify || !spotifyUrl.trim()}
+            className="px-4 py-2 rounded-lg bg-[#1DB954] hover:bg-[#1ed760] disabled:opacity-50 text-black text-xs font-bold cursor-pointer"
+          >
+            {importingSpotify ? 'Importing...' : 'Import Spotify'}
           </button>
         </form>
       )}

@@ -1043,7 +1043,114 @@ export async function handleRelatedRequest(req: Request, res: Response) {
   return res.json(payload);
 }
 
+function extractSpotifyPlaylistId(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const m = trimmed.match(/(?:open\.spotify\.com\/(?:embed\/)?playlist\/|spotify:playlist:)([A-Za-z0-9]+)/);
+  if (m && m[1]) return m[1];
+  if (/^[A-Za-z0-9]{15,32}$/.test(trimmed)) return trimmed;
+  return null;
+}
+
+export async function handleSpotifyImportRequest(req: Request, res: Response) {
+  const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+  const playlistId = extractSpotifyPlaylistId(rawUrl);
+  if (!playlistId) {
+    return res.status(400).json({ error: 'Invalid Spotify playlist URL' });
+  }
+
+  try {
+    const embedResp = await fetch(`https://open.spotify.com/embed/playlist/${playlistId}`, {
+      headers: { 'User-Agent': BROWSER_UA },
+    });
+    if (!embedResp.ok) {
+      return res.status(502).json({ error: `Spotify returned HTTP ${embedResp.status}` });
+    }
+    const html = await embedResp.text();
+    const nextDataMatch = html.match(/<script[^>]*id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+    if (!nextDataMatch || !nextDataMatch[1]) {
+      return res.status(422).json({ error: 'Could not parse Spotify playlist metadata (ensure playlist is public)' });
+    }
+    const nextData = JSON.parse(nextDataMatch[1]);
+    const entity = nextData?.props?.pageProps?.state?.data?.entity;
+    if (!entity || !Array.isArray(entity.trackList)) {
+      return res.status(404).json({ error: 'Spotify playlist is private or unavailable' });
+    }
+
+    const playlistName: string = (entity.name || entity.title || 'Spotify Playlist').toString().trim();
+    const rawTracks: Array<{ title?: string; subtitle?: string; duration?: number }> = entity.trackList;
+
+    const resolvedTracks: NormalizedTrack[] = [];
+    const resolveLimit = Math.min(rawTracks.length, 36);
+    const BATCH = 6;
+
+    for (let i = 0; i < rawTracks.length; i += BATCH) {
+      const slice = rawTracks.slice(i, i + BATCH);
+      const batchResults = await Promise.all(
+        slice.map(async (item, offset) => {
+          const idx = i + offset;
+          const title = (item.title || '').toString().trim();
+          const artist = (item.subtitle || 'Unknown Artist').toString().trim();
+          const durationSec = typeof item.duration === 'number' && item.duration > 0 ? Math.round(item.duration / 1000) : 180;
+          if (!title) return null;
+
+          if (idx < resolveLimit) {
+            try {
+              const yt = await searchYouTubeMusicInnertube(`${title} ${artist}`, 'songs');
+              const match = yt.tracks[0];
+              if (match && match.youtubeId) {
+                return {
+                  ...match,
+                  title: match.title || title,
+                  artist: match.artist || artist,
+                  album: match.album || playlistName,
+                };
+              }
+            } catch {
+              // Fallback to metadata-only entry below
+            }
+          }
+
+          return {
+            id: `sp_${playlistId}_${idx}`,
+            title,
+            artist,
+            album: playlistName,
+            genre: 'Spotify Import',
+            durationSec,
+            artworkUrl: '',
+            youtubeId: '',
+            audiusId: '',
+            streamUrl: '',
+            accentColor: pickAccent(`${title}-${artist}`),
+            credits: {
+              performedBy: [artist],
+              writtenBy: [],
+              producedBy: [],
+              label: 'Spotify Import',
+              year: new Date().getFullYear(),
+            },
+          } satisfies NormalizedTrack;
+        }),
+      );
+      for (const t of batchResults) {
+        if (t) resolvedTracks.push(t);
+      }
+    }
+
+    return res.json({
+      name: playlistName,
+      playlistId,
+      tracks: resolvedTracks,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Spotify import failed';
+    return res.status(500).json({ error: msg });
+  }
+}
+
 export function registerMusicApiRoutes(app: Express): void {
   app.get('/api/search', handleSearchRequest);
   app.get('/api/related', handleRelatedRequest);
+  app.get('/api/import-spotify', handleSpotifyImportRequest);
 }
