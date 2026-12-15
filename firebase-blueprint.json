@@ -1,0 +1,430 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Private user account, playback preferences, followed artists, hidden tracks, and taste-profile exclusions.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the user."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "User display name."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200,
+          "description": "User email address (PII, owner-only access)."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 600,
+          "description": "Optional avatar URL."
+        },
+        "followedArtists": {
+          "type": "array",
+          "description": "Bounded list of followed artist names (max 100)."
+        },
+        "hiddenTrackIds": {
+          "type": "array",
+          "description": "Bounded list of globally hidden track IDs (max 200)."
+        },
+        "tasteExcludedTrackIds": {
+          "type": "array",
+          "description": "Bounded list of track IDs excluded from taste profile recommendations (max 200)."
+        },
+        "tasteExcludedPlaylistIds": {
+          "type": "array",
+          "description": "Bounded list of playlist IDs excluded from taste profile (max 100)."
+        },
+        "settings": {
+          "type": "object",
+          "description": "Playback and UI preferences synced across devices."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last update."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "photoURL",
+        "followedArtists",
+        "hiddenTrackIds",
+        "tasteExcludedTrackIds",
+        "tasteExcludedPlaylistIds",
+        "settings",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Playlist": {
+      "title": "Playlist",
+      "description": "User-created or imported music playlist with optional folder membership, custom cover/description, hidden tracks, and taste exclusion.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "coverUrl": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "coverGradient": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "folderId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "excludeFromTaste": {
+          "type": "boolean"
+        },
+        "tracks": {
+          "type": "array",
+          "description": "Bounded list of track objects in the playlist (max 200)."
+        },
+        "hiddenTrackIds": {
+          "type": "array",
+          "description": "Bounded list of hidden track IDs inside this playlist (max 200)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "name",
+        "description",
+        "coverUrl",
+        "coverGradient",
+        "folderId",
+        "excludeFromTaste",
+        "tracks",
+        "hiddenTrackIds",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PlaylistFolder": {
+      "title": "Playlist Folder",
+      "description": "Folder for organizing user playlists in Your Library.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "name",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LikedSong": {
+      "title": "Liked Song",
+      "description": "A track saved to the user's Liked Songs library.",
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "artist": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "album": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "genre": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "durationSec": {
+          "type": "number"
+        },
+        "artworkUrl": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "youtubeId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "audiusId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "streamUrl": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "accentColor": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "likedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "trackId",
+        "ownerId",
+        "title",
+        "artist",
+        "album",
+        "genre",
+        "durationSec",
+        "artworkUrl",
+        "youtubeId",
+        "audiusId",
+        "streamUrl",
+        "accentColor",
+        "likedAt"
+      ]
+    },
+    "ListeningHistoryEntry": {
+      "title": "Listening History Entry",
+      "description": "A single track play event used for Recents and Monthly Sound Capsule / Rewind analytics.",
+      "type": "object",
+      "properties": {
+        "entryId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "trackId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "artist": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "album": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "genre": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "durationSec": {
+          "type": "number"
+        },
+        "listenedSec": {
+          "type": "number"
+        },
+        "artworkUrl": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "youtubeId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "audiusId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "streamUrl": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "accentColor": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "monthKey": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^[0-9]{4}-[0-9]{2}$"
+        },
+        "playedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "entryId",
+        "ownerId",
+        "trackId",
+        "title",
+        "artist",
+        "album",
+        "genre",
+        "durationSec",
+        "listenedSec",
+        "artworkUrl",
+        "youtubeId",
+        "audiusId",
+        "streamUrl",
+        "accentColor",
+        "monthKey",
+        "playedAt"
+      ]
+    },
+    "SearchHistoryEntry": {
+      "title": "Search History Entry",
+      "description": "Recent search query saved for the user with delete and clear-all controls.",
+      "type": "object",
+      "properties": {
+        "searchId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 32,
+          "enum": ["all", "songs", "artists", "albums", "playlists"]
+        },
+        "searchedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "searchId",
+        "ownerId",
+        "query",
+        "category",
+        "searchedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Owner-only user profile, preferences, followed artists, hidden tracks, and taste-profile exclusions."
+    },
+    "/users/{userId}/playlists/{playlistId}": {
+      "schema": {
+        "$ref": "#/entities/Playlist"
+      },
+      "description": "User playlists synced across devices."
+    },
+    "/users/{userId}/folders/{folderId}": {
+      "schema": {
+        "$ref": "#/entities/PlaylistFolder"
+      },
+      "description": "User playlist folders."
+    },
+    "/users/{userId}/likedSongs/{trackId}": {
+      "schema": {
+        "$ref": "#/entities/LikedSong"
+      },
+      "description": "User Liked Songs subcollection."
+    },
+    "/users/{userId}/history/{entryId}": {
+      "schema": {
+        "$ref": "#/entities/ListeningHistoryEntry"
+      },
+      "description": "User listening history for Recents and Sound Capsule / Rewind analytics."
+    },
+    "/users/{userId}/searchHistory/{searchId}": {
+      "schema": {
+        "$ref": "#/entities/SearchHistoryEntry"
+      },
+      "description": "User recent search history."
+    }
+  }
+}

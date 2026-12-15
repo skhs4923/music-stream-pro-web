@@ -1,0 +1,8 @@
+{
+  "name": "Music Stream Pro",
+  "description": "Spotify-style dark music streaming web application with Firebase cloud sync, YouTube & Audius playback engine, karaoke lyrics with romanization, M3U/JSON/CSV playlist import & export, and Sound Capsule analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
