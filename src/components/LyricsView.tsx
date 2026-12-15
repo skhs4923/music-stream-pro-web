@@ -115,7 +115,7 @@ export const LyricsView: React.FC = () => {
                 ? 'bg-[#1DB954] text-black'
                 : 'bg-white/10 text-white hover:bg-white/20'
             }`}
-            title="Convert non-Latin lyrics (Japanese, Korean, Cyrillic, Greek) to phonetic English"
+            title="Convert non-Latin lyrics (Hindi, Kannada, Tamil, Telugu, Japanese, Korean, Cyrillic, Greek) to phonetic English"
           >
             <Languages className="w-3.5 h-3.5" />
             Romanize (EN)

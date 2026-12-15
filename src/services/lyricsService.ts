@@ -83,6 +83,35 @@ const GREEK_MAP: Record<string, string> = {
   ς: 's', τ: 't', υ: 'y', φ: 'f', χ: 'ch', ψ: 'ps', ω: 'o',
 };
 
+// Shared Brahmic/Indic Unicode block layout (Devanagari, Bengali, Gurmukhi, Gujarati, Tamil, Telugu, Kannada, Malayalam)
+const INDIC_BASES = [0x0900, 0x0980, 0x0a00, 0x0a80, 0x0b80, 0x0c00, 0x0c80, 0x0d00];
+const INDIC_INDEPENDENT_VOWELS: Record<number, string> = {
+  0x05: 'a', 0x06: 'aa', 0x07: 'i', 0x08: 'ee', 0x09: 'u', 0x0a: 'oo', 0x0b: 'ri',
+  0x0d: 'e', 0x0e: 'e', 0x0f: 'e', 0x10: 'ai', 0x11: 'o', 0x12: 'o', 0x13: 'o', 0x14: 'au',
+};
+const INDIC_CONSONANTS: Record<number, string> = {
+  0x15: 'k', 0x16: 'kh', 0x17: 'g', 0x18: 'gh', 0x19: 'ng',
+  0x1a: 'ch', 0x1b: 'chh', 0x1c: 'j', 0x1d: 'jh', 0x1e: 'ny',
+  0x1f: 't', 0x20: 'th', 0x21: 'd', 0x22: 'dh', 0x23: 'n',
+  0x24: 't', 0x25: 'th', 0x26: 'd', 0x27: 'dh', 0x28: 'n', 0x29: 'n',
+  0x2a: 'p', 0x2b: 'ph', 0x2c: 'b', 0x2d: 'bh', 0x2e: 'm',
+  0x2f: 'y', 0x30: 'r', 0x31: 'r', 0x32: 'l', 0x33: 'l', 0x34: 'zh',
+  0x35: 'v', 0x36: 'sh', 0x37: 'sh', 0x38: 's', 0x39: 'h',
+  0x58: 'q', 0x59: 'kh', 0x5a: 'gh', 0x5b: 'z', 0x5c: 'r', 0x5d: 'rh', 0x5e: 'f', 0x5f: 'y',
+};
+const INDIC_MATRAS: Record<number, string> = {
+  0x3e: 'aa', 0x3f: 'i', 0x40: 'ee', 0x41: 'u', 0x42: 'oo', 0x43: 'ri',
+  0x45: 'e', 0x46: 'e', 0x47: 'e', 0x48: 'ai', 0x49: 'o', 0x4a: 'o', 0x4b: 'o', 0x4c: 'au',
+};
+const INDIC_DIGITS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
+
+function getIndicBase(code: number): number {
+  for (const base of INDIC_BASES) {
+    if (code >= base && code <= base + 0x7f) return base;
+  }
+  return -1;
+}
+
 function katakanaToHiragana(str: string): string {
   let out = '';
   for (let i = 0; i < str.length; i++) {
@@ -97,7 +126,7 @@ function katakanaToHiragana(str: string): string {
 }
 
 export function containsNonLatin(text: string): boolean {
-  return /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\u0400-\u04ff\u0370-\u03ff\u0600-\u06ff\u0900-\u097f]/.test(
+  return /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\u0400-\u04ff\u0370-\u03ff\u0600-\u06ff\u0900-\u0d7f]/.test(
     text
   );
 }
@@ -118,6 +147,70 @@ export function romanizeText(input: string): string {
   while (i < text.length) {
     const ch = text[i];
     const code = text.charCodeAt(i);
+
+    // Indic / Brahmic scripts (Hindi/Devanagari, Kannada, Tamil, Telugu, Malayalam, Bengali, Punjabi, Gujarati)
+    const indicBase = getIndicBase(code);
+    if (indicBase >= 0) {
+      const off = code - indicBase;
+      if (off === 0x01 || off === 0x02) {
+        out += 'n';
+        i++;
+        continue;
+      }
+      if (off === 0x03) {
+        out += 'h';
+        i++;
+        continue;
+      }
+      if (off >= 0x66 && off <= 0x6f) {
+        out += INDIC_DIGITS[off - 0x66];
+        i++;
+        continue;
+      }
+      if (INDIC_INDEPENDENT_VOWELS[off] !== undefined) {
+        out += INDIC_INDEPENDENT_VOWELS[off];
+        i++;
+        continue;
+      }
+      if (INDIC_CONSONANTS[off] !== undefined) {
+        let cons = INDIC_CONSONANTS[off];
+        let step = 1;
+        // Handle nukta (0x3C) if present
+        if (i + step < text.length && text.charCodeAt(i + step) - indicBase === 0x3c) {
+          if (off === 0x1c) cons = 'z';
+          else if (off === 0x2b) cons = 'f';
+          else if (off === 0x15) cons = 'q';
+          else if (off === 0x17) cons = 'gh';
+          else if (off === 0x16) cons = 'kh';
+          step++;
+        }
+        const nextOff = i + step < text.length ? text.charCodeAt(i + step) - indicBase : -1;
+        if (nextOff === 0x4d) {
+          // Virama / Halant suppresses inherent vowel 'a'
+          out += cons;
+          i += step + 1;
+        } else if (INDIC_MATRAS[nextOff] !== undefined) {
+          out += cons + INDIC_MATRAS[nextOff];
+          i += step + 1;
+        } else {
+          // Inherent 'a' (omit trailing schwa at end of word for natural Hindi/Punjabi pronunciation)
+          const nextChar = i + step < text.length ? text[i + step] : '';
+          const isWordEnd = !nextChar || /[\s.,!?;:'"()\-]/.test(nextChar);
+          out += isWordEnd && out.length > 0 && indicBase === 0x0900 ? cons : `${cons}a`;
+          i += step;
+        }
+        continue;
+      }
+      if (INDIC_MATRAS[off] !== undefined) {
+        out += INDIC_MATRAS[off];
+        i++;
+        continue;
+      }
+      if (off === 0x4d || off === 0x3c) {
+        i++;
+        continue;
+      }
+    }
 
     // Hangul syllable block (AC00–D7A3)
     if (code >= 0xac00 && code <= 0xd7a3) {
