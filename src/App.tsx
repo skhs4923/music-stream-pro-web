@@ -26,6 +26,11 @@ import { FullScreenPlayer } from './components/FullScreenPlayer';
 import { TrackOptionsMenu } from './components/TrackOptionsMenu';
 import { SleepTimerModal } from './components/SleepTimerModal';
 import { PlaylistEditorModal } from './components/PlaylistEditorModal';
+import {
+  getPreferredLanguages,
+  hasCompletedLanguageOnboarding,
+  LanguageOnboardingModal,
+} from './components/LanguageOnboardingModal';
 import { ArtworkImage } from './components/ArtworkImage';
 
 function MusicStreamAppShell() {
@@ -35,6 +40,9 @@ function MusicStreamAppShell() {
   const [menuTrack, setMenuTrack] = useState<{ track: Track; playlistContextId?: string } | null>(null);
   const [sleepModalOpen, setSleepModalOpen] = useState(false);
   const [editingPlaylist, setEditingPlaylist] = useState<Playlist | null>(null);
+  const [showLanguageOnboarding, setShowLanguageOnboarding] = useState<boolean>(
+    () => !hasCompletedLanguageOnboarding()
+  );
 
   const handleQuickCreatePlaylist = async () => {
     const num = playlists.length + 1;
@@ -283,6 +291,13 @@ function MusicStreamAppShell() {
 
       {/* Custom Playlist Cover & Description Editor Modal */}
       <PlaylistEditorModal playlist={editingPlaylist} onClose={() => setEditingPlaylist(null)} />
+
+      {/* First-Launch Preferred Music Language Picker (shown once) */}
+      <LanguageOnboardingModal
+        open={showLanguageOnboarding}
+        initialLanguages={getPreferredLanguages()}
+        onComplete={() => setShowLanguageOnboarding(false)}
+      />
 
       {/* Clean Toast Feedback */}
       {toastMessage && (

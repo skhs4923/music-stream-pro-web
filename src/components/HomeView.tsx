@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { BarChart3, MoreHorizontal, Play, Radio } from 'lucide-react';
 import { AppRoute, compactToTrack, Track } from '../types/music';
 import { CURATED_TRACKS, DAILY_MIXES } from '../data/catalog';
-import { prefetchTracks } from '../services/musicApiService';
+import { prefetchTracks, searchMusicBackend } from '../services/musicApiService';
+import { getPreferredLanguages } from './LanguageOnboardingModal';
 import { useCloudLibrary } from '../context/CloudLibraryContext';
 import { usePlayer } from '../context/PlayerContext';
 import { ArtworkImage } from './ArtworkImage';
@@ -25,6 +26,61 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenTrackMenu 
   const { history, playlists, hiddenTrackIds, tasteExcludedTrackIds } = useCloudLibrary();
   const { playTrack, currentTrack, isPlaying, audiusCatalog, startSongRadio } = usePlayer();
   const [filter, setFilter] = useState<HomeFilter>('All');
+  const [preferredLanguages, setPreferredLanguages] = useState<string[]>(() => getPreferredLanguages());
+  const [languageTracks, setLanguageTracks] = useState<Track[]>([]);
+  const [loadingLanguageTracks, setLoadingLanguageTracks] = useState(false);
+
+  useEffect(() => {
+    const onUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<string[]>).detail;
+      setPreferredLanguages(Array.isArray(detail) ? detail : getPreferredLanguages());
+    };
+    window.addEventListener('msp:languages-updated', onUpdated);
+    return () => window.removeEventListener('msp:languages-updated', onUpdated);
+  }, []);
+
+  useEffect(() => {
+    if (preferredLanguages.length === 0) {
+      setLanguageTracks([]);
+      setLoadingLanguageTracks(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingLanguageTracks(true);
+    Promise.all(
+      preferredLanguages.slice(0, 3).map((lang) =>
+        searchMusicBackend(`Top ${lang} Hits`, 'songs')
+          .then((res) => res.tracks.slice(0, 8))
+          .catch(() => [] as Track[])
+      )
+    )
+      .then((lists) => {
+        if (cancelled) return;
+        const merged: Track[] = [];
+        const seen = new Set<string>();
+        const maxLen = Math.max(0, ...lists.map((l) => l.length));
+        for (let i = 0; i < maxLen; i += 1) {
+          for (const list of lists) {
+            const t = list[i];
+            if (!t) continue;
+            const key = t.youtubeId || t.id;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            merged.push(t);
+          }
+        }
+        const top = merged.slice(0, 12);
+        setLanguageTracks(top);
+        setLoadingLanguageTracks(false);
+        prefetchTracks(top, 5);
+      })
+      .catch(() => {
+        if (!cancelled) setLoadingLanguageTracks(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [preferredLanguages]);
 
   // Build 2-column Recently Played grid (6 items max)
   const recentlyPlayedItems = useMemo(() => {
@@ -294,6 +350,79 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenTrackMenu 
           ))}
         </div>
       </section>
+
+      {/* Language-Personalized Songs (from first-launch language picker) */}
+      {preferredLanguages.length > 0 && (loadingLanguageTracks || languageTracks.length > 0) && (
+        <section className="space-y-4">
+          <div>
+            <h2 className="text-xl font-bold text-white">
+              Picked for you · {preferredLanguages.join(', ')}
+            </h2>
+            <p className="text-xs text-[#B3B3B3] mt-0.5">
+              Based on your preferred music languages
+            </p>
+          </div>
+          {loadingLanguageTracks && languageTracks.length === 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              {[0, 1, 2, 3].map((idx) => (
+                <div key={idx} className="h-16 rounded-lg bg-[#181818] animate-pulse" />
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              {languageTracks.slice(0, 8).map((track) => {
+                const isCurrent = currentTrack?.id === track.id;
+                return (
+                  <div
+                    key={track.id}
+                    onClick={() =>
+                      playTrack(track, languageTracks, {
+                        type: 'mix',
+                        label: `Picked for ${preferredLanguages.join(', ')}`,
+                      })
+                    }
+                    className="group flex items-center gap-3 p-2.5 rounded-lg bg-[#181818] hover:bg-[#282828] transition-colors cursor-pointer"
+                  >
+                    <ArtworkImage
+                      src={track.artworkUrl}
+                      alt={track.title}
+                      accentColor={track.accentColor}
+                      className="w-12 h-12"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className={`text-sm font-semibold truncate ${isCurrent ? 'text-[#1DB954]' : 'text-white'}`}>
+                        {track.title}
+                      </p>
+                      <p className="text-xs text-[#B3B3B3] truncate">{track.artist}</p>
+                    </div>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        startSongRadio(track);
+                      }}
+                      className="w-9 h-9 rounded-full flex items-center justify-center text-[#B3B3B3] hover:text-[#1DB954] hover:bg-white/10 transition-colors cursor-pointer"
+                      title="Start Song Radio"
+                      aria-label={`Start radio for ${track.title}`}
+                    >
+                      <Radio className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenTrackMenu(track);
+                      }}
+                      className="w-9 h-9 rounded-full flex items-center justify-center text-[#B3B3B3] hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                      aria-label={`Track options for ${track.title}`}
+                    >
+                      <MoreHorizontal className="w-4 h-4" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Direct Web Audio Streams via Audius Open Catalog */}
       {audiusCatalog.length > 0 && (
