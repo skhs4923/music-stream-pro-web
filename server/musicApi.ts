@@ -336,7 +336,13 @@ function parseYtmResponsiveItem(item: Record<string, unknown>): {
   return {};
 }
 
+let ytmSearchCooldownUntilMs = 0;
+const YTM_COOLDOWN_MS = 10 * 60 * 1000;
+
 async function searchYouTubeMusicInnertube(query: string, filter: string): Promise<SearchApiResponse> {
+  if (Date.now() < ytmSearchCooldownUntilMs) {
+    throw new Error('YTM search temporarily in cooldown');
+  }
   const body: Record<string, unknown> = {
     context: {
       client: {
@@ -367,6 +373,9 @@ async function searchYouTubeMusicInnertube(query: string, filter: string): Promi
   });
 
   if (!res.ok) {
+    if (res.status === 403 || res.status === 429) {
+      ytmSearchCooldownUntilMs = Date.now() + YTM_COOLDOWN_MS;
+    }
     throw new Error(`YTM search HTTP ${res.status}`);
   }
 
@@ -1078,7 +1087,26 @@ export async function handleSpotifyImportRequest(req: Request, res: Response) {
     }
 
     const playlistName: string = (entity.name || entity.title || 'Spotify Playlist').toString().trim();
-    const rawTracks: Array<{ title?: string; subtitle?: string; duration?: number }> = entity.trackList;
+    const rawTracks: Array<{ title?: string; subtitle?: string; duration?: number }> = [...entity.trackList];
+
+    // Spotify's /embed/playlist/ HTML caps trackList at 100 items.
+    // Paginate remaining tracks via Spotify's Pathfinder API using the anonymous embed session token.
+    const accessToken: string = (
+      nextData?.props?.pageProps?.state?.settings?.session?.accessToken || ''
+    ).toString().trim();
+
+    if (entity.trackList.length >= 100 && accessToken) {
+      try {
+        const extra = await fetchRemainingSpotifyTracksViaPathfinder(
+          playlistId,
+          accessToken,
+          entity.trackList.length,
+        );
+        rawTracks.push(...extra);
+      } catch {
+        // Keep the first 100 tracks if Pathfinder pagination is unavailable
+      }
+    }
 
     const resolvedTracks: NormalizedTrack[] = [];
     const resolveLimit = Math.min(rawTracks.length, 36);
@@ -1147,6 +1175,89 @@ export async function handleSpotifyImportRequest(req: Request, res: Response) {
     const msg = err instanceof Error ? err.message : 'Spotify import failed';
     return res.status(500).json({ error: msg });
   }
+}
+
+async function fetchRemainingSpotifyTracksViaPathfinder(
+  playlistId: string,
+  accessToken: string,
+  startOffset: number,
+): Promise<Array<{ title?: string; subtitle?: string; duration?: number }>> {
+  const out: Array<{ title?: string; subtitle?: string; duration?: number }> = [];
+  const pageSize = 100;
+  let offset = startOffset;
+  let totalCount = Number.MAX_SAFE_INTEGER;
+
+  while (offset < totalCount && offset < 5000) {
+    const resp = await fetch('https://api-partner.spotify.com/pathfinder/v1/query', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+        'User-Agent': BROWSER_UA,
+        'app-platform': 'WebPlayer',
+      },
+      body: JSON.stringify({
+        operationName: 'fetchPlaylistContents',
+        variables: {
+          uri: `spotify:playlist:${playlistId}`,
+          offset,
+          limit: pageSize,
+        },
+        extensions: {
+          persistedQuery: {
+            version: 1,
+            sha256Hash: '7982b11e21535cd2594badc40030b745671b61a1fa66766e569d45e6364f3422',
+          },
+        },
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!resp.ok) break;
+    const json = (await resp.json()) as {
+      data?: {
+        playlistV2?: {
+          content?: {
+            totalCount?: number;
+            items?: Array<{
+              itemV2?: {
+                data?: {
+                  name?: string;
+                  artists?: { items?: Array<{ profile?: { name?: string } }> };
+                  trackDuration?: { totalMilliseconds?: number };
+                };
+              };
+            }>;
+          };
+        };
+      };
+    };
+    const content = json?.data?.playlistV2?.content;
+    if (!content) break;
+    if (typeof content.totalCount === 'number' && content.totalCount > 0) {
+      totalCount = content.totalCount;
+    }
+    const items = Array.isArray(content.items) ? content.items : [];
+    if (items.length === 0) break;
+
+    for (const item of items) {
+      const td = item?.itemV2?.data;
+      const title = (td?.name || '').toString().trim();
+      if (!title) continue;
+      const artist = Array.isArray(td?.artists?.items)
+        ? td.artists.items
+            .map((a) => (a?.profile?.name || '').toString().trim())
+            .filter(Boolean)
+            .join(', ')
+        : '';
+      const duration = typeof td?.trackDuration?.totalMilliseconds === 'number'
+        ? td.trackDuration.totalMilliseconds
+        : 0;
+      out.push({ title, subtitle: artist, duration });
+    }
+    offset += items.length;
+  }
+
+  return out;
 }
 
 export function registerMusicApiRoutes(app: Express): void {

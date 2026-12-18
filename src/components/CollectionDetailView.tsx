@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { AppRoute, compactToTrack, Playlist, Track } from '../types/music';
 import { CURATED_TRACKS } from '../data/catalog';
-import { searchMusicBackend } from '../services/musicApiService';
+import { prefetchTracks, searchMusicBackend } from '../services/musicApiService';
 import { useCloudLibrary } from '../context/CloudLibraryContext';
 import { usePlayer } from '../context/PlayerContext';
 import { ArtworkImage } from './ArtworkImage';
@@ -202,6 +202,13 @@ export const CollectionDetailView: React.FC<CollectionDetailViewProps> = ({
 
     return null;
   }, [route, playlists, likedSongs, history, allCatalog, queue, fetchedCollectionTracks]);
+
+  // Preload top 5 tracks whenever a playlist, album, artist, liked list, or radio view opens
+  useEffect(() => {
+    if (resolved?.tracks && resolved.tracks.length > 0) {
+      prefetchTracks(resolved.tracks, 5);
+    }
+  }, [resolved?.title, resolved?.tracks]);
 
   if (!resolved) {
     return (

@@ -3,6 +3,7 @@ import { Clock, Disc, Heart, ListMusic, MoreHorizontal, Play, Search, Trash2, Us
 import { AppRoute, compactToTrack, SearchCategory, Track } from '../types/music';
 import { CURATED_TRACKS, MOOD_GENRES } from '../data/catalog';
 import {
+  prefetchTracks,
   RemoteAlbumResult,
   RemoteArtistResult,
   RemotePlaylistResult,
@@ -78,11 +79,13 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery = '', onNav
     try {
       const data = await searchMusicBackend(clean, filter, controller.signal);
       if (controller.signal.aborted) return;
-      setRemoteTracks(Array.isArray(data.tracks) ? data.tracks : []);
+      const nextTracks = Array.isArray(data.tracks) ? data.tracks : [];
+      setRemoteTracks(nextTracks);
       setRemoteArtists(Array.isArray(data.artists) ? data.artists : []);
       setRemoteAlbums(Array.isArray(data.albums) ? data.albums : []);
       setRemotePlaylists(Array.isArray(data.playlists) ? data.playlists : []);
       setSearching(false);
+      prefetchTracks(nextTracks, 5);
     } catch (err) {
       if ((err as { name?: string })?.name === 'AbortError') return;
       setSearching(false);

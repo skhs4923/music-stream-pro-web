@@ -2,7 +2,12 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { RepeatMode, SleepTimerMode, Track } from '../types/music';
 import { CURATED_TRACKS, EQ_PRESETS } from '../data/catalog';
 import { fetchAudiusTrending, searchAudiusTracks } from '../services/audiusService';
-import { fetchRelatedTracksBackend } from '../services/musicApiService';
+import {
+  fetchRelatedTracksBackend,
+  getCachedResolvedTrack,
+  prefetchTracks,
+  resolveTrackPlayable,
+} from '../services/musicApiService';
 import { useCloudLibrary } from './CloudLibraryContext';
 
 declare global {
@@ -430,8 +435,24 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setIsBuffering(true);
       recordPlayHistory(track);
 
+      // Resolve metadata-only tracks (e.g. Spotify-imported tracks > index 36) using cache first
+      let effectiveTrack = track;
+      if (!effectiveTrack.youtubeId && !effectiveTrack.streamUrl) {
+        const cached = getCachedResolvedTrack(effectiveTrack);
+        if (cached) {
+          effectiveTrack = cached;
+          setCurrentTrack(cached);
+        } else {
+          const resolved = await resolveTrackPlayable(effectiveTrack);
+          if (resolved) {
+            effectiveTrack = resolved;
+            setCurrentTrack(resolved);
+          }
+        }
+      }
+
       const preferAudius = settingsRef.current.preferAudiusEngine;
-      const shouldUseAudius = (preferAudius && Boolean(track.streamUrl)) || (!track.youtubeId && Boolean(track.streamUrl));
+      const shouldUseAudius = (preferAudius && Boolean(effectiveTrack.streamUrl)) || (!effectiveTrack.youtubeId && Boolean(effectiveTrack.streamUrl));
 
       if (shouldUseAudius) {
         try {
@@ -442,7 +463,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const audio = ensureWebAudioGraph();
         setActiveEngine('audius');
         activeEngineRef.current = 'audius';
-        audio.src = track.streamUrl;
+        audio.src = effectiveTrack.streamUrl;
         audio.volume = isMuted ? 0 : settingsRef.current.volume;
         audio.playbackRate = settingsRef.current.playbackSpeed;
         try {
@@ -453,22 +474,22 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setIsBuffering(false);
           setIsPlaying(false);
         }
-      } else if (track.youtubeId && ytReadyRef.current && ytPlayerRef.current) {
+      } else if (effectiveTrack.youtubeId && ytReadyRef.current && ytPlayerRef.current) {
         if (audioElRef.current) {
           audioElRef.current.pause();
         }
         setActiveEngine('youtube');
         activeEngineRef.current = 'youtube';
         try {
-          ytPlayerRef.current.loadVideoById(track.youtubeId);
+          ytPlayerRef.current.loadVideoById(effectiveTrack.youtubeId);
           ytPlayerRef.current.setVolume(isMuted ? 0 : Math.round(settingsRef.current.volume * 100));
           ytPlayerRef.current.setPlaybackRate(Math.min(2, Math.max(0.5, settingsRef.current.playbackSpeed)));
           ytPlayerRef.current.playVideo();
         } catch {
-          fallbackToAudiusStream(track);
+          fallbackToAudiusStream(effectiveTrack);
         }
       } else {
-        await fallbackToAudiusStream(track);
+        await fallbackToAudiusStream(effectiveTrack);
       }
     },
     [ensureWebAudioGraph, fallbackToAudiusStream, isMuted, recordPlayHistory]
@@ -511,6 +532,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setQueue(nextQueue);
       setQueueIndex(idx);
       startEnginePlayback(track);
+      const upcoming = nextQueue.slice(idx + 1, idx + 3);
+      if (upcoming.length > 0) {
+        prefetchTracks(upcoming, 2);
+      }
     },
     [applySmartShuffleWeave, startEnginePlayback]
   );

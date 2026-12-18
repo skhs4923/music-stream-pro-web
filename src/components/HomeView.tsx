@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { BarChart3, MoreHorizontal, Play, Radio } from 'lucide-react';
 import { AppRoute, compactToTrack, Track } from '../types/music';
 import { CURATED_TRACKS, DAILY_MIXES } from '../data/catalog';
+import { prefetchTracks } from '../services/musicApiService';
 import { useCloudLibrary } from '../context/CloudLibraryContext';
 import { usePlayer } from '../context/PlayerContext';
 import { ArtworkImage } from './ArtworkImage';
@@ -73,6 +74,22 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenTrackMenu 
     }
     return items;
   }, [history, playlists, hiddenTrackIds]);
+
+  // Preload top visible tracks on Home (including first tracks of top playlists)
+  useEffect(() => {
+    const toPrefetch: Track[] = [];
+    for (const item of recentlyPlayedItems) {
+      if (item.track) toPrefetch.push(item.track);
+    }
+    for (const pl of playlists.slice(0, 2)) {
+      for (const ct of pl.tracks.slice(0, 2)) {
+        toPrefetch.push(compactToTrack(ct));
+      }
+    }
+    if (toPrefetch.length > 0) {
+      prefetchTracks(toPrefetch, 5);
+    }
+  }, [recentlyPlayedItems, playlists]);
 
   const filteredMixes = useMemo(() => {
     if (filter === 'All') return DAILY_MIXES;
