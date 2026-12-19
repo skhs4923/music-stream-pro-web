@@ -1,10 +1,14 @@
 import React from 'react';
-import { Cloud, Eye, LogIn, LogOut, Sliders, Sparkles } from 'lucide-react';
+import { Cloud, Eye, Keyboard, LogIn, LogOut, Sliders, Sparkles } from 'lucide-react';
 import { useCloudLibrary } from '../context/CloudLibraryContext';
 import { CURATED_TRACKS } from '../data/catalog';
 import { EqualizerPanel } from './AudioVisualizer';
 
-export const SettingsView: React.FC = () => {
+interface SettingsViewProps {
+  onOpenShortcuts?: () => void;
+}
+
+export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenShortcuts }) => {
   const {
     user,
     loginWithGoogle,
@@ -201,6 +205,30 @@ export const SettingsView: React.FC = () => {
           )}
         </div>
       </section>
+
+      {/* Keyboard Shortcuts */}
+      {onOpenShortcuts && (
+        <section className="bg-[#181818] border border-white/5 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#1DB954]/15 flex items-center justify-center shrink-0">
+              <Keyboard className="w-5 h-5 text-[#1DB954]" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-white">Keyboard Shortcuts</h2>
+              <p className="text-xs text-[#B3B3B3]">
+                Play/pause (<kbd className="font-mono text-white">Space</kbd>), seek (<kbd className="font-mono text-white">←/→</kbd>), search (<kbd className="font-mono text-white">/</kbd>), and more
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={onOpenShortcuts}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full bg-[#282828] hover:bg-[#343434] text-xs font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            View Shortcuts
+            <kbd className="px-1.5 py-0.5 rounded bg-[#181818] border border-white/15 font-mono text-[10px] text-[#B3B3B3]">?</kbd>
+          </button>
+        </section>
+      )}
 
       {/* About */}
       <section className="bg-[#181818] border border-white/5 rounded-xl px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">

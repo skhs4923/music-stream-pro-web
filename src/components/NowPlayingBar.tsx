@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   Clock,
   Heart,
+  Keyboard,
   ListMusic,
   Maximize2,
   Mic2,
@@ -26,6 +27,7 @@ import { ArtworkImage } from './ArtworkImage';
 
 interface NowPlayingBarProps {
   onOpenSleepTimer: () => void;
+  onOpenShortcuts: () => void;
 }
 
 function formatTime(sec: number): string {
@@ -35,7 +37,7 @@ function formatTime(sec: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-export const NowPlayingBar: React.FC<NowPlayingBarProps> = ({ onOpenSleepTimer }) => {
+export const NowPlayingBar: React.FC<NowPlayingBarProps> = ({ onOpenSleepTimer, onOpenShortcuts }) => {
   const {
     currentTrack,
     isPlaying,
@@ -170,7 +172,7 @@ export const NowPlayingBar: React.FC<NowPlayingBarProps> = ({ onOpenSleepTimer }
               className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
                 shuffle && !smartShuffle ? 'text-[#1DB954]' : 'text-[#B3B3B3] hover:text-white'
               }`}
-              title="Shuffle"
+              title="Shuffle (S)"
               aria-label="Toggle shuffle"
             >
               <Shuffle className="w-4 h-4" />
@@ -180,7 +182,7 @@ export const NowPlayingBar: React.FC<NowPlayingBarProps> = ({ onOpenSleepTimer }
               className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
                 smartShuffle ? 'text-[#1DB954] bg-[#1DB954]/15' : 'text-[#B3B3B3] hover:text-white'
               }`}
-              title="Smart Shuffle (weaves recommended tracks)"
+              title="Smart Shuffle (Shift+S)"
               aria-label="Toggle Smart Shuffle"
             >
               <Sparkles className="w-3.5 h-3.5" />
@@ -188,7 +190,7 @@ export const NowPlayingBar: React.FC<NowPlayingBarProps> = ({ onOpenSleepTimer }
             <button
               onClick={() => skipBy(-15)}
               className="w-8 h-8 rounded-full flex items-center justify-center text-[#B3B3B3] hover:text-white transition-colors cursor-pointer"
-              title="Rewind 15 seconds"
+              title="Rewind 15s (Shift+←)"
               aria-label="Rewind 15 seconds"
             >
               <RotateCcw className="w-4 h-4" />
@@ -196,6 +198,7 @@ export const NowPlayingBar: React.FC<NowPlayingBarProps> = ({ onOpenSleepTimer }
             <button
               onClick={prevTrack}
               className="w-8 h-8 rounded-full flex items-center justify-center text-[#B3B3B3] hover:text-white transition-colors cursor-pointer"
+              title="Previous track (P or Ctrl+←)"
               aria-label="Previous track"
             >
               <SkipBack className="w-4 h-4 fill-current" />
@@ -203,6 +206,7 @@ export const NowPlayingBar: React.FC<NowPlayingBarProps> = ({ onOpenSleepTimer }
             <button
               onClick={togglePlayPause}
               className="w-9 h-9 rounded-full bg-white hover:scale-105 text-black flex items-center justify-center transition-transform cursor-pointer"
+              title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
               aria-label={isPlaying ? 'Pause' : 'Play'}
             >
               {isPlaying ? <Pause className="w-4 h-4 fill-black" /> : <Play className="w-4 h-4 fill-black ml-0.5" />}
@@ -210,6 +214,7 @@ export const NowPlayingBar: React.FC<NowPlayingBarProps> = ({ onOpenSleepTimer }
             <button
               onClick={nextTrack}
               className="w-8 h-8 rounded-full flex items-center justify-center text-[#B3B3B3] hover:text-white transition-colors cursor-pointer"
+              title="Next track (N or Ctrl+→)"
               aria-label="Next track"
             >
               <SkipForward className="w-4 h-4 fill-current" />
@@ -217,7 +222,7 @@ export const NowPlayingBar: React.FC<NowPlayingBarProps> = ({ onOpenSleepTimer }
             <button
               onClick={() => skipBy(15)}
               className="w-8 h-8 rounded-full flex items-center justify-center text-[#B3B3B3] hover:text-white transition-colors cursor-pointer"
-              title="Forward 15 seconds"
+              title="Forward 15s (Shift+→)"
               aria-label="Forward 15 seconds"
             >
               <RotateCw className="w-4 h-4" />
@@ -227,7 +232,7 @@ export const NowPlayingBar: React.FC<NowPlayingBarProps> = ({ onOpenSleepTimer }
               className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
                 repeat !== 'off' ? 'text-[#1DB954]' : 'text-[#B3B3B3] hover:text-white'
               }`}
-              title={`Repeat: ${repeat}`}
+              title={`Repeat: ${repeat} (R)`}
               aria-label="Cycle repeat mode"
             >
               {repeat === 'one' ? <Repeat1 className="w-4 h-4" /> : <Repeat className="w-4 h-4" />}
@@ -267,7 +272,7 @@ export const NowPlayingBar: React.FC<NowPlayingBarProps> = ({ onOpenSleepTimer }
               setFullScreenOpen(true);
             }}
             className="w-8 h-8 rounded-full flex items-center justify-center text-[#B3B3B3] hover:text-white cursor-pointer"
-            title="Synced Karaoke Lyrics"
+            title="Synced Karaoke Lyrics (Y)"
             aria-label="Open Lyrics"
           >
             <Mic2 className="w-4 h-4" />
@@ -279,7 +284,7 @@ export const NowPlayingBar: React.FC<NowPlayingBarProps> = ({ onOpenSleepTimer }
               setFullScreenOpen(true);
             }}
             className="w-8 h-8 rounded-full flex items-center justify-center text-[#B3B3B3] hover:text-white cursor-pointer"
-            title="Queue"
+            title="Queue (Q)"
             aria-label="Open Queue"
           >
             <ListMusic className="w-4 h-4" />
@@ -348,6 +353,7 @@ export const NowPlayingBar: React.FC<NowPlayingBarProps> = ({ onOpenSleepTimer }
             <button
               onClick={toggleMute}
               className="text-[#B3B3B3] hover:text-white cursor-pointer"
+              title={isMuted ? 'Unmute (M)' : 'Mute (M)'}
               aria-label={isMuted ? 'Unmute' : 'Mute'}
             >
               {isMuted || volume === 0 ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
@@ -370,12 +376,21 @@ export const NowPlayingBar: React.FC<NowPlayingBarProps> = ({ onOpenSleepTimer }
           </div>
 
           <button
+            onClick={onOpenShortcuts}
+            className="hidden lg:flex w-8 h-8 rounded-full items-center justify-center text-[#B3B3B3] hover:text-white cursor-pointer"
+            title="Keyboard Shortcuts (?)"
+            aria-label="Keyboard Shortcuts"
+          >
+            <Keyboard className="w-4 h-4" />
+          </button>
+
+          <button
             onClick={() => {
               setFullScreenTab('artwork');
               setFullScreenOpen(true);
             }}
             className="w-8 h-8 rounded-full flex items-center justify-center text-[#B3B3B3] hover:text-white cursor-pointer"
-            title="Full-Screen Now Playing"
+            title="Full-Screen Now Playing (F)"
             aria-label="Expand full screen"
           >
             <Maximize2 className="w-4 h-4" />

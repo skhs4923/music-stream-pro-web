@@ -221,6 +221,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery = '', onNav
           <form onSubmit={handleSubmitSearch} className="relative flex-1 max-w-2xl">
             <Search className="w-5 h-5 text-[#B3B3B3] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
+              id="msp-search-input"
               type="text"
               value={queryText}
               onChange={(e) => setQueryText(e.target.value)}
@@ -228,7 +229,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery = '', onNav
               maxLength={160}
               className="w-full h-12 pl-12 pr-11 rounded-full bg-[#242424] hover:bg-[#2a2a2a] focus:bg-[#2a2a2a] border border-transparent focus:border-white/25 text-sm text-white placeholder-[#9a9a9a] focus:outline-none transition-colors"
             />
-            {queryText && (
+            {queryText ? (
               <button
                 type="button"
                 onClick={() => setQueryText('')}
@@ -237,6 +238,10 @@ export const SearchView: React.FC<SearchViewProps> = ({ initialQuery = '', onNav
               >
                 <X className="w-4 h-4" />
               </button>
+            ) : (
+              <kbd className="hidden sm:inline-flex items-center justify-center absolute right-4 top-1/2 -translate-y-1/2 w-6 h-6 rounded bg-[#181818] border border-white/15 text-[11px] font-mono text-[#9a9a9a] pointer-events-none">
+                /
+              </kbd>
             )}
           </form>
 

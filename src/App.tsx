@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   BarChart3,
   Clock,
@@ -25,12 +25,14 @@ import { FullScreenPlayer } from './components/FullScreenPlayer';
 import { TrackOptionsMenu } from './components/TrackOptionsMenu';
 import { SleepTimerModal } from './components/SleepTimerModal';
 import { PlaylistEditorModal } from './components/PlaylistEditorModal';
+import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
 import {
   getPreferredLanguages,
   hasCompletedLanguageOnboarding,
   LanguageOnboardingModal,
 } from './components/LanguageOnboardingModal';
 import { ArtworkImage } from './components/ArtworkImage';
+import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 
 function MusicStreamAppShell() {
   const { user, loginWithGoogle, playlists, likedSongs, createPlaylist, toastMessage } = useCloudLibrary();
@@ -38,10 +40,37 @@ function MusicStreamAppShell() {
   const [route, setRoute] = useState<AppRoute>({ view: 'home' });
   const [menuTrack, setMenuTrack] = useState<{ track: Track; playlistContextId?: string } | null>(null);
   const [sleepModalOpen, setSleepModalOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [editingPlaylist, setEditingPlaylist] = useState<Playlist | null>(null);
   const [showLanguageOnboarding, setShowLanguageOnboarding] = useState<boolean>(
     () => !hasCompletedLanguageOnboarding()
   );
+
+  const handleCloseAllModals = useCallback(() => {
+    if (shortcutsOpen) {
+      setShortcutsOpen(false);
+      return true;
+    }
+    if (sleepModalOpen) {
+      setSleepModalOpen(false);
+      return true;
+    }
+    if (editingPlaylist) {
+      setEditingPlaylist(null);
+      return true;
+    }
+    if (menuTrack) {
+      setMenuTrack(null);
+      return true;
+    }
+    return false;
+  }, [shortcutsOpen, sleepModalOpen, editingPlaylist, menuTrack]);
+
+  useKeyboardShortcuts({
+    onNavigate: setRoute,
+    onToggleShortcutsModal: useCallback(() => setShortcutsOpen((v) => !v), []),
+    onCloseAllModals: handleCloseAllModals,
+  });
 
   const handleQuickCreatePlaylist = async () => {
     const num = playlists.length + 1;
@@ -242,7 +271,7 @@ function MusicStreamAppShell() {
                 />
               )}
               {route.view === 'capsule' && <SoundCapsuleView onNavigate={setRoute} />}
-              {route.view === 'settings' && <SettingsView />}
+              {route.view === 'settings' && <SettingsView onOpenShortcuts={() => setShortcutsOpen(true)} />}
               {(route.view === 'playlist' ||
                 route.view === 'liked' ||
                 route.view === 'recents' ||
@@ -262,7 +291,10 @@ function MusicStreamAppShell() {
       </div>
 
       {/* Persistent Desktop Now Playing Bar + Mobile Mini-Player */}
-      <NowPlayingBar onOpenSleepTimer={() => setSleepModalOpen(true)} />
+      <NowPlayingBar
+        onOpenSleepTimer={() => setSleepModalOpen(true)}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
+      />
 
       {/* Mobile Bottom Navigation Bar */}
       <nav
@@ -294,6 +326,9 @@ function MusicStreamAppShell() {
 
       {/* Sleep Timer Modal */}
       <SleepTimerModal open={sleepModalOpen} onClose={() => setSleepModalOpen(false)} />
+
+      {/* Keyboard Shortcuts Cheat Sheet Modal */}
+      <KeyboardShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
       {/* Custom Playlist Cover & Description Editor Modal */}
       <PlaylistEditorModal playlist={editingPlaylist} onClose={() => setEditingPlaylist(null)} />
