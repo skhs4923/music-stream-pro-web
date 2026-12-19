@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="64" height="64">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="46%" r="58%">
+      <stop offset="0%" stop-color="#102C1D"/>
+      <stop offset="70%" stop-color="#080D0A"/>
+      <stop offset="100%" stop-color="#060908"/>
+    </radialGradient>
+    <linearGradient id="hexStroke" x1="20%" y1="18%" x2="82%" y2="82%">
+      <stop offset="0%" stop-color="#4EFFA3"/>
+      <stop offset="55%" stop-color="#1DB954"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+    <linearGradient id="playGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#E8FFF2"/>
+      <stop offset="50%" stop-color="#34F596"/>
+      <stop offset="100%" stop-color="#1DB954"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="220" fill="url(#bgGlow)"/>
+  <path d="M466 200 Q512 172 558 200 L772 324 Q818 350 818 404 L818 620 Q818 674 772 700 L558 824 Q512 852 466 824 L252 700 Q206 674 206 620 L206 404 Q206 350 252 324 Z" fill="#0D2618" stroke="url(#hexStroke)" stroke-width="46" stroke-linejoin="round"/>
+  <path d="M438 332 Q410 317 410 348 L410 612 Q410 643 438 628 L664 498 Q690 482 664 466 Z" fill="url(#playGrad)"/>
+  <rect x="418" y="672" width="44" height="72" rx="22" fill="#4EFFA3"/>
+  <rect x="490" y="652" width="44" height="96" rx="22" fill="#34F596"/>
+  <rect x="562" y="676" width="44" height="64" rx="22" fill="#14B8A6"/>
+</svg>

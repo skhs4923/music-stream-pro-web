@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import {
   BarChart3,
   Clock,
-  Disc3,
   Heart,
   Home,
   Library,
@@ -63,9 +62,11 @@ function MusicStreamAppShell() {
               onClick={() => setRoute({ view: 'home' })}
               className="flex items-center gap-2.5 text-left cursor-pointer"
             >
-              <div className="w-8 h-8 rounded-full bg-[#1DB954] flex items-center justify-center text-black shrink-0">
-                <Disc3 className="w-5 h-5" />
-              </div>
+              <img
+                src="/logo.svg"
+                alt="Music Stream Pro"
+                className="w-9 h-9 rounded-lg shadow-lg shadow-[#1DB954]/20 shrink-0"
+              />
               <span className="font-display text-base font-extrabold tracking-tight text-white whitespace-nowrap">
                 Music Stream Pro
               </span>
@@ -162,9 +163,11 @@ function MusicStreamAppShell() {
                 onClick={() => setRoute({ view: 'home' })}
                 className="md:hidden flex items-center gap-2 text-white font-display font-extrabold text-sm whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <span className="w-7 h-7 rounded-full bg-[#1DB954] flex items-center justify-center text-black">
-                  <Disc3 className="w-4 h-4" />
-                </span>
+                <img
+                  src="/logo.svg"
+                  alt="Music Stream Pro"
+                  className="w-7 h-7 rounded-md shadow-md shadow-[#1DB954]/20 shrink-0"
+                />
                 Music Stream Pro
               </button>
               <span className="hidden md:inline text-sm font-semibold text-[#B3B3B3] capitalize whitespace-nowrap">
