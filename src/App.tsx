@@ -143,13 +143,16 @@ function MusicStreamAppShell() {
           </div>
 
           {/* Sidebar Footer: Settings */}
-          <div className="p-3 border-t border-white/10">
+          <div className="p-3 border-t border-white/10 space-y-2">
             <SidebarItem
               icon={<Settings className="w-5 h-5" />}
               label="Settings & Sync"
               active={isNavActive('settings')}
               onClick={() => setRoute({ view: 'settings' })}
             />
+            <p className="px-3 text-[11px] text-[#727272]">
+              Created by <span className="text-[#B3B3B3] font-medium">skhs4923s</span>
+            </p>
           </div>
         </aside>
 

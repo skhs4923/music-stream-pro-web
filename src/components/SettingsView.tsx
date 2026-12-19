@@ -201,6 +201,21 @@ export const SettingsView: React.FC = () => {
           )}
         </div>
       </section>
+
+      {/* About */}
+      <section className="bg-[#181818] border border-white/5 rounded-xl px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="flex items-center gap-3">
+          <img
+            src="/logo.svg"
+            alt="Music Stream Pro"
+            className="w-8 h-8 rounded-lg shrink-0"
+          />
+          <div>
+            <p className="text-sm font-bold text-white">Music Stream Pro</p>
+            <p className="text-xs text-[#B3B3B3]">Created by <span className="text-white font-semibold">skhs4923s</span></p>
+          </div>
+        </div>
+      </section>
     </div>
   );
 };
