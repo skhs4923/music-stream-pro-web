@@ -39,7 +39,7 @@ declare global {
 }
 
 interface YTPlayerInstance {
-  loadVideoById: (id: string) => void;
+  loadVideoById: (id: string | { videoId: string; startSeconds?: number }) => void;
   playVideo: () => void;
   pauseVideo: () => void;
   seekTo: (seconds: number, allowSeekAhead?: boolean) => void;
@@ -111,29 +111,116 @@ interface PlayerContextValue {
 const PlayerContext = createContext<PlayerContextValue | null>(null);
 
 const EQ_FREQUENCIES = [60, 230, 910, 3600, 14000];
+const LAST_PLAYBACK_STORAGE_KEY = 'music_stream_pro_last_playback_v1';
+const MAX_PERSISTED_QUEUE = 80;
+
+interface PersistedPlaybackState {
+  currentTrack: Track;
+  queue: Track[];
+  queueIndex: number;
+  playingFrom: PlayingFromContext;
+  activeEngine: ActiveEngine;
+  currentTime: number;
+  duration: number;
+  shuffle: boolean;
+  repeat: RepeatMode;
+  savedAt: number;
+}
+
+function loadPersistedPlayback(): PersistedPlaybackState | null {
+  try {
+    const raw = window.localStorage.getItem(LAST_PLAYBACK_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedPlaybackState>;
+    if (!parsed.currentTrack || !parsed.currentTrack.id || !parsed.currentTrack.title) return null;
+    const queue = Array.isArray(parsed.queue) && parsed.queue.length > 0
+      ? parsed.queue.filter((t): t is Track => Boolean(t && t.id && t.title))
+      : [parsed.currentTrack];
+    const safeIdx = Math.max(
+      0,
+      Math.min(
+        queue.length - 1,
+        typeof parsed.queueIndex === 'number' ? Math.floor(parsed.queueIndex) : 0
+      )
+    );
+    return {
+      currentTrack: parsed.currentTrack,
+      queue,
+      queueIndex: safeIdx,
+      playingFrom: parsed.playingFrom?.label
+        ? parsed.playingFrom
+        : { type: 'mix', label: 'Daily Mix 1' },
+      activeEngine: parsed.activeEngine === 'audius' ? 'audius' : 'youtube',
+      currentTime:
+        typeof parsed.currentTime === 'number' && Number.isFinite(parsed.currentTime) && parsed.currentTime > 0
+          ? parsed.currentTime
+          : 0,
+      duration:
+        typeof parsed.duration === 'number' && Number.isFinite(parsed.duration) && parsed.duration > 0
+          ? parsed.duration
+          : parsed.currentTrack.durationSec || 180,
+      shuffle: Boolean(parsed.shuffle),
+      repeat: parsed.repeat === 'all' || parsed.repeat === 'one' ? parsed.repeat : 'off',
+      savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function savePersistedPlayback(state: PersistedPlaybackState) {
+  try {
+    // Window queue around queueIndex so very large playlists stay well under localStorage limits
+    const fullQueue = state.queue.length > 0 ? state.queue : [state.currentTrack];
+    let windowQueue = fullQueue;
+    let windowIndex = Math.max(0, Math.min(fullQueue.length - 1, state.queueIndex));
+    if (fullQueue.length > MAX_PERSISTED_QUEUE) {
+      const start = Math.max(0, Math.min(fullQueue.length - MAX_PERSISTED_QUEUE, windowIndex - 20));
+      windowQueue = fullQueue.slice(start, start + MAX_PERSISTED_QUEUE);
+      windowIndex = windowIndex - start;
+    }
+    const payload: PersistedPlaybackState = {
+      ...state,
+      queue: windowQueue,
+      queueIndex: windowIndex,
+      savedAt: Date.now(),
+    };
+    window.localStorage.setItem(LAST_PLAYBACK_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota or private-browsing errors
+  }
+}
 
 export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { settings, updateSettings, recordPlayHistory, hiddenTrackIds, tasteExcludedTrackIds, showToast } =
     useCloudLibrary();
 
-  const [currentTrack, setCurrentTrack] = useState<Track | null>(CURATED_TRACKS[0]);
-  const [playingFrom, setPlayingFrom] = useState<PlayingFromContext>({
-    type: 'mix',
-    label: 'Daily Mix 1',
-  });
-  const [activeEngine, setActiveEngine] = useState<ActiveEngine>('youtube');
+  const initialSavedRef = useRef<PersistedPlaybackState | null | undefined>(undefined);
+  if (initialSavedRef.current === undefined) {
+    initialSavedRef.current = typeof window !== 'undefined' ? loadPersistedPlayback() : null;
+  }
+  const initialSaved = initialSavedRef.current;
+
+  const [currentTrack, setCurrentTrack] = useState<Track | null>(initialSaved?.currentTrack ?? CURATED_TRACKS[0]);
+  const [playingFrom, setPlayingFrom] = useState<PlayingFromContext>(
+    initialSaved?.playingFrom ?? {
+      type: 'mix',
+      label: 'Daily Mix 1',
+    }
+  );
+  const [activeEngine, setActiveEngine] = useState<ActiveEngine>(initialSaved?.activeEngine ?? 'youtube');
   const [isPlaying, setIsPlaying] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(CURATED_TRACKS[0].durationSec);
+  const [currentTime, setCurrentTime] = useState(initialSaved?.currentTime ?? 0);
+  const [duration, setDuration] = useState(initialSaved?.duration ?? CURATED_TRACKS[0].durationSec);
   const [isMuted, setIsMuted] = useState(false);
-  const [shuffle, setShuffle] = useState(false);
-  const [repeat, setRepeat] = useState<RepeatMode>('off');
+  const [shuffle, setShuffle] = useState(initialSaved?.shuffle ?? false);
+  const [repeat, setRepeat] = useState<RepeatMode>(initialSaved?.repeat ?? 'off');
   const [sleepTimer, setSleepTimer] = useState<SleepTimerMode>({ type: 'off' });
   const [sleepRemainingSec, setSleepRemainingSec] = useState<number | null>(null);
 
-  const [queue, setQueue] = useState<Track[]>(CURATED_TRACKS.slice(0, 6));
-  const [queueIndex, setQueueIndex] = useState(0);
+  const [queue, setQueue] = useState<Track[]>(initialSaved?.queue ?? CURATED_TRACKS.slice(0, 6));
+  const [queueIndex, setQueueIndex] = useState(initialSaved?.queueIndex ?? 0);
   const [isFullScreenOpen, setFullScreenOpen] = useState(false);
   const [fullScreenTab, setFullScreenTab] = useState<'artwork' | 'lyrics' | 'queue' | 'eq'>('artwork');
   const [audiusCatalog, setAudiusCatalog] = useState<Track[]>([]);
@@ -155,6 +242,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const shuffleRef = useRef<boolean>(shuffle);
   const sleepTimerRef = useRef<SleepTimerMode>(sleepTimer);
   const settingsRef = useRef(settings);
+  const playingFromRef = useRef<PlayingFromContext>(playingFrom);
+  const currentTimeRef = useRef<number>(currentTime);
+  const durationRef = useRef<number>(duration);
+  const pendingResumeSeekRef = useRef<number | null>(
+    initialSaved && initialSaved.currentTime > 1 ? initialSaved.currentTime : null
+  );
+  const lastPersistMsRef = useRef<number>(0);
 
   activeEngineRef.current = activeEngine;
   currentTrackRef.current = currentTrack;
@@ -164,6 +258,73 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   shuffleRef.current = shuffle;
   sleepTimerRef.current = sleepTimer;
   settingsRef.current = settings;
+  playingFromRef.current = playingFrom;
+  currentTimeRef.current = currentTime;
+  durationRef.current = duration;
+
+  const persistCurrentPlaybackNow = useCallback(() => {
+    const track = currentTrackRef.current;
+    if (!track) return;
+    let latestTime = currentTimeRef.current;
+    try {
+      if (activeEngineRef.current === 'youtube' && ytReadyRef.current && ytPlayerRef.current) {
+        const ytTime = ytPlayerRef.current.getCurrentTime();
+        if (Number.isFinite(ytTime) && ytTime > 0 && pendingResumeSeekRef.current === null) {
+          latestTime = ytTime;
+        }
+      } else if (activeEngineRef.current === 'audius' && audioElRef.current?.src) {
+        if (Number.isFinite(audioElRef.current.currentTime) && audioElRef.current.currentTime > 0) {
+          latestTime = audioElRef.current.currentTime;
+        }
+      }
+    } catch {
+      // keep cached currentTimeRef
+    }
+    savePersistedPlayback({
+      currentTrack: track,
+      queue: queueRef.current,
+      queueIndex: queueIndexRef.current,
+      playingFrom: playingFromRef.current,
+      activeEngine: activeEngineRef.current,
+      currentTime: Math.max(0, latestTime),
+      duration: Math.max(1, durationRef.current || track.durationSec || 180),
+      shuffle: shuffleRef.current,
+      repeat: repeatRef.current,
+      savedAt: Date.now(),
+    });
+    lastPersistMsRef.current = Date.now();
+  }, []);
+
+  // Persist immediately whenever track, queue, context, engine, or playback modes change
+  useEffect(() => {
+    persistCurrentPlaybackNow();
+  }, [currentTrack, queue, queueIndex, playingFrom, activeEngine, shuffle, repeat, isPlaying, persistCurrentPlaybackNow]);
+
+  // Throttled position persistence while playing (every 2.5s)
+  useEffect(() => {
+    if (!isPlaying) return;
+    if (Date.now() - lastPersistMsRef.current >= 2500) {
+      persistCurrentPlaybackNow();
+    }
+  }, [isPlaying, currentTime, persistCurrentPlaybackNow]);
+
+  // Flush final paused/background position when tab hides, closes, or reloads
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        persistCurrentPlaybackNow();
+      }
+    };
+    const handleUnload = () => persistCurrentPlaybackNow();
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', handleUnload);
+    window.addEventListener('beforeunload', handleUnload);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', handleUnload);
+      window.removeEventListener('beforeunload', handleUnload);
+    };
+  }, [persistCurrentPlaybackNow]);
 
   // Fetch Audius trending tracks in background for real direct-stream catalog & fallback
   useEffect(() => {
@@ -280,10 +441,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     const createYTPlayer = () => {
       if (!window.YT?.Player || !ytContainerRef.current || ytPlayerRef.current) return;
+      const initialVideoId = currentTrackRef.current?.youtubeId || CURATED_TRACKS[0].youtubeId;
+      const initialStartSec = Math.floor(pendingResumeSeekRef.current ?? 0);
       ytPlayerRef.current = new window.YT.Player(ytContainerRef.current, {
         height: '1',
         width: '1',
-        videoId: CURATED_TRACKS[0].youtubeId,
+        videoId: initialVideoId,
         playerVars: {
           autoplay: 0,
           controls: 0,
@@ -292,6 +455,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           modestbranding: 1,
           playsinline: 1,
           rel: 0,
+          ...(initialStartSec > 0 ? { start: initialStartSec } : {}),
           origin: window.location.origin,
         },
         events: {
@@ -426,11 +590,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => window.clearInterval(id);
   }, [sleepTimer, showToast]);
 
-  // Load & start playback for a specific track
+  // Load & start playback for a specific track (optionally resuming at startAtSec)
   const startEnginePlayback = useCallback(
-    async (track: Track) => {
+    async (track: Track, startAtSec = 0) => {
+      const safeStart = Math.max(0, startAtSec);
+      pendingResumeSeekRef.current = null;
       setCurrentTrack(track);
-      setCurrentTime(0);
+      setCurrentTime(safeStart);
       setDuration(track.durationSec || 180);
       setIsBuffering(true);
       recordPlayHistory(track);
@@ -466,6 +632,20 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         audio.src = effectiveTrack.streamUrl;
         audio.volume = isMuted ? 0 : settingsRef.current.volume;
         audio.playbackRate = settingsRef.current.playbackSpeed;
+        if (safeStart > 0.5) {
+          const applySeek = () => {
+            try {
+              audio.currentTime = safeStart;
+            } catch {
+              // ignore
+            }
+          };
+          if (audio.readyState >= 1) {
+            applySeek();
+          } else {
+            audio.addEventListener('loadedmetadata', applySeek, { once: true });
+          }
+        }
         try {
           await audio.play();
           setIsPlaying(true);
@@ -481,7 +661,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setActiveEngine('youtube');
         activeEngineRef.current = 'youtube';
         try {
-          ytPlayerRef.current.loadVideoById(effectiveTrack.youtubeId);
+          if (safeStart > 0.5) {
+            ytPlayerRef.current.loadVideoById({
+              videoId: effectiveTrack.youtubeId,
+              startSeconds: safeStart,
+            });
+          } else {
+            ytPlayerRef.current.loadVideoById(effectiveTrack.youtubeId);
+          }
           ytPlayerRef.current.setVolume(isMuted ? 0 : Math.round(settingsRef.current.volume * 100));
           ytPlayerRef.current.setPlaybackRate(Math.min(2, Math.max(0.5, settingsRef.current.playbackSpeed)));
           ytPlayerRef.current.playVideo();
@@ -541,7 +728,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const togglePlayPause = useCallback(() => {
-    if (!currentTrackRef.current) return;
+    const track = currentTrackRef.current;
+    if (!track) return;
     if (isPlaying) {
       if (activeEngineRef.current === 'youtube') {
         ytPlayerRef.current?.pauseVideo();
@@ -549,35 +737,54 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         audioElRef.current?.pause();
       }
       setIsPlaying(false);
+      persistCurrentPlaybackNow();
     } else {
+      const resumeAt = pendingResumeSeekRef.current;
       if (activeEngineRef.current === 'youtube') {
-        if (ytReadyRef.current && ytPlayerRef.current && currentTrackRef.current.youtubeId) {
+        if (ytReadyRef.current && ytPlayerRef.current && track.youtubeId) {
+          if (resumeAt !== null) {
+            pendingResumeSeekRef.current = null;
+            ytPlayerRef.current.seekTo(resumeAt, true);
+          }
           ytPlayerRef.current.playVideo();
           setIsPlaying(true);
         } else {
-          startEnginePlayback(currentTrackRef.current);
+          startEnginePlayback(track, resumeAt ?? currentTimeRef.current);
         }
       } else if (audioElRef.current?.src) {
         if (audioCtxRef.current?.state === 'suspended') {
           audioCtxRef.current.resume().catch(() => {});
         }
+        if (resumeAt !== null) {
+          pendingResumeSeekRef.current = null;
+          try {
+            audioElRef.current.currentTime = resumeAt;
+          } catch {
+            // ignore
+          }
+        }
         audioElRef.current.play().catch(() => {});
         setIsPlaying(true);
       } else {
-        startEnginePlayback(currentTrackRef.current);
+        startEnginePlayback(track, resumeAt ?? currentTimeRef.current);
       }
     }
-  }, [isPlaying, startEnginePlayback]);
+  }, [isPlaying, persistCurrentPlaybackNow, startEnginePlayback]);
 
   const seekTo = useCallback((sec: number) => {
     const clamped = Math.max(0, sec);
     setCurrentTime(clamped);
+    currentTimeRef.current = clamped;
+    if (pendingResumeSeekRef.current !== null) {
+      pendingResumeSeekRef.current = clamped;
+    }
     if (activeEngineRef.current === 'youtube' && ytReadyRef.current && ytPlayerRef.current) {
       ytPlayerRef.current.seekTo(clamped, true);
-    } else if (audioElRef.current) {
+    } else if (audioElRef.current?.src) {
       audioElRef.current.currentTime = clamped;
     }
-  }, []);
+    persistCurrentPlaybackNow();
+  }, [persistCurrentPlaybackNow]);
 
   const skipBy = useCallback(
     (deltaSec: number) => {
@@ -941,6 +1148,51 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     },
     [fallbackToAudiusStream, showToast, updateSettings]
   );
+
+  // Sync Media Session metadata and controls so background/Windows media overlay keeps the paused track
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    if (!currentTrack) return;
+    try {
+      const artwork = currentTrack.coverUrl
+        ? [{ src: currentTrack.coverUrl, sizes: '512x512', type: 'image/jpeg' }]
+        : [{ src: '/icon-512.png', sizes: '512x512', type: 'image/png' }];
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: currentTrack.title,
+        artist: currentTrack.artist,
+        album: currentTrack.album || 'Music Stream Pro',
+        artwork,
+      });
+      navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+    } catch {
+      // Ignore unsupported MediaMetadata environments
+    }
+  }, [currentTrack, isPlaying]);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    const safeSet = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
+      try {
+        ms.setActionHandler(action, handler);
+      } catch {
+        // ignore unsupported action
+      }
+    };
+    safeSet('play', () => {
+      if (!isPlaying) togglePlayPause();
+    });
+    safeSet('pause', () => {
+      if (isPlaying) togglePlayPause();
+    });
+    safeSet('nexttrack', () => nextTrack());
+    safeSet('previoustrack', () => prevTrack());
+    safeSet('seekto', (details) => {
+      if (typeof details.seekTime === 'number') {
+        seekTo(details.seekTime);
+      }
+    });
+  }, [isPlaying, nextTrack, prevTrack, seekTo, togglePlayPause]);
 
   return (
     <PlayerContext.Provider
