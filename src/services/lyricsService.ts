@@ -20,6 +20,7 @@ export interface LyricsResult {
   synced: boolean;
   lines: LyricLine[];
   hasNonLatin: boolean;
+  matchedDurationSec?: number;
 }
 
 // =========================================================================
@@ -448,7 +449,8 @@ function foldForMatch(s: string): string {
 
 export async function fetchTrackLyrics(track: Track, options?: { force?: boolean; durationSec?: number }): Promise<LyricsResult> {
   const effectiveDuration = Math.max(track.durationSec || 0, options?.durationSec || 0);
-  const cacheKey = `${track.id}::${track.artist}::${track.title}`;
+  const durBucket = effectiveDuration > 10 ? Math.round(effectiveDuration / 5) : 0;
+  const cacheKey = `${track.id}::${track.artist}::${track.title}::${durBucket}`;
   if (!options?.force) {
     const cached = lyricsCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
@@ -478,6 +480,7 @@ export async function fetchTrackLyrics(track: Track, options?: { force?: boolean
         synced?: boolean;
         rawLrc?: string;
         plainLyrics?: string;
+        matchedDurationSec?: number;
       };
       if (data?.rawLrc) {
         const lines = parseLrc(data.rawLrc, effectiveDuration || 200);
@@ -487,6 +490,7 @@ export async function fetchTrackLyrics(track: Track, options?: { force?: boolean
             synced: true,
             lines,
             hasNonLatin: lines.some((l) => containsNonLatin(l.text)),
+            matchedDurationSec: data.matchedDurationSec,
           });
         }
       }

@@ -1278,6 +1278,7 @@ interface ServerLyricsPayload {
   synced: boolean;
   rawLrc?: string;
   plainLyrics?: string;
+  matchedDurationSec?: number;
 }
 
 const SERVER_LYRICS_CACHE = new Map<string, { expiresAt: number; payload: ServerLyricsPayload }>();
@@ -1376,6 +1377,63 @@ function tokenJaccard(a: string, b: string): number {
   return inter / Math.max(1, ta.size + tb.size - inter);
 }
 
+const UNWANTED_VARIANT_WORDS = [
+  'mashup', 'remix', 'slowed', 'reverb', 'sped up', 'lofi', 'lo-fi',
+  '8d', 'karaoke', 'instrumental', 'cover', 'medley', 'ringtone', 'status',
+  'tribute', 'parody', 'live', 'unplugged', 'acoustic',
+];
+
+function evaluateLrcQuality(rawLrc: string | null | undefined, targetDurationSec: number): { valid: boolean; bonus: number } {
+  if (!rawLrc || !rawLrc.trim()) return { valid: false, bonus: -100 };
+  const timeRegex = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g;
+  const times: number[] = [];
+  for (const line of rawLrc.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const matches = [...trimmed.matchAll(timeRegex)];
+    if (matches.length === 0) continue;
+    const text = trimmed.replace(timeRegex, '').trim();
+    if (!text) continue;
+    for (const m of matches) {
+      const mins = parseInt(m[1], 10);
+      const secs = parseInt(m[2], 10);
+      const frac = parseInt((m[3] || '0').padEnd(3, '0').slice(0, 3), 10) / 1000;
+      times.push(mins * 60 + secs + frac);
+    }
+  }
+  if (times.length < 4) return { valid: false, bonus: -80 };
+  times.sort((a, b) => a - b);
+
+  // Check duplicate / zeroed timestamps
+  const uniqueCount = new Set(times.map((t) => Math.round(t * 2))).size;
+  if (uniqueCount < times.length * 0.5) return { valid: false, bonus: -90 };
+
+  // Check bunched/machine-generated timestamps (e.g. 02:34.94, 02:35.22, 02:35.83)
+  let tinyGaps = 0;
+  for (let i = 1; i < times.length; i++) {
+    if (times[i] - times[i - 1] < 0.55) tinyGaps++;
+  }
+  const tinyGapRatio = tinyGaps / Math.max(1, times.length - 1);
+  if (tinyGapRatio > 0.35) return { valid: false, bonus: -90 };
+
+  let bonus = 35;
+  if (tinyGapRatio > 0.15) bonus -= 20;
+
+  const first = times[0];
+  const last = times[times.length - 1];
+  const span = last - first;
+  if (targetDurationSec > 45) {
+    // Reject LRCs that start halfway through the track (like mashup/excerpt uploads)
+    if (first > targetDurationSec * 0.42) return { valid: false, bonus: -85 };
+    if (first > targetDurationSec * 0.28) bonus -= 25;
+    if (span < targetDurationSec * 0.22) return { valid: false, bonus: -75 };
+    if (span < targetDurationSec * 0.40) bonus -= 20;
+    if (span >= targetDurationSec * 0.55) bonus += 10;
+  }
+  if (times.length >= 12) bonus += 8;
+  return { valid: true, bonus };
+}
+
 function scoreLrcLibCandidate(
   cand: ServerLyricsCandidate,
   targetTitle: string,
@@ -1389,14 +1447,29 @@ function scoreLrcLibCandidate(
   if (!foldedCandTitle) return -1000;
 
   let titleScore = tokenJaccard(targetTitle, candTitle);
-  if (foldedCandTitle === foldedTargetTitle) titleScore = 1.0;
-  else if (
+  let exactTitleBonus = 0;
+  if (foldedCandTitle === foldedTargetTitle) {
+    titleScore = 1.0;
+    exactTitleBonus = 22;
+  } else if (
     foldedTargetTitle.length >= 3 &&
     (foldedCandTitle.includes(foldedTargetTitle) || foldedTargetTitle.includes(foldedCandTitle))
   ) {
     titleScore = Math.max(titleScore, 0.72);
   }
   if (titleScore < 0.25) return -1000;
+
+  // Penalize mashups, remixes, slowed/reverb, covers, live versions unless requested
+  const lowerTarget = targetTitle.toLowerCase();
+  const lowerCand = candTitle.toLowerCase();
+  let variantPenalty = 0;
+  for (const word of UNWANTED_VARIANT_WORDS) {
+    const regex = new RegExp(`\\b${word}\\b`, 'i');
+    if (regex.test(lowerCand) && !regex.test(lowerTarget)) {
+      variantPenalty -= 45;
+      break;
+    }
+  }
 
   let artistScore = 0.5;
   if (targetArtist) {
@@ -1409,20 +1482,26 @@ function scoreLrcLibCandidate(
     }
   }
 
-  let durationScore = 0;
   const candDur = typeof cand.duration === 'number' ? cand.duration : 0;
+  let durationScore = 0;
   if (targetDurationSec > 10 && candDur > 10) {
     const delta = Math.abs(candDur - targetDurationSec);
-    if (delta <= 3) durationScore = 40;
-    else if (delta <= 8) durationScore = 28;
-    else if (delta <= 15) durationScore = 14;
-    else if (delta <= 25) durationScore = 0;
-    else if (delta <= 40) durationScore = -25;
+    if (delta <= 3) durationScore = 45;
+    else if (delta <= 8) durationScore = 32;
+    else if (delta <= 15) durationScore = 16;
+    else if (delta <= 25) durationScore = 4;
+    else if (delta <= 40) durationScore = -20;
     else durationScore = -60;
   }
 
-  const syncedBonus = cand.syncedLyrics?.trim() ? 35 : cand.plainLyrics?.trim() ? 8 : -1000;
-  return titleScore * 55 + artistScore * 30 + durationScore + syncedBonus;
+  const lrcEval = evaluateLrcQuality(cand.syncedLyrics, candDur > 10 ? candDur : targetDurationSec);
+  const syncedScore = lrcEval.valid
+    ? lrcEval.bonus
+    : cand.plainLyrics?.trim()
+    ? 8
+    : -1000;
+
+  return titleScore * 55 + exactTitleBonus + variantPenalty + artistScore * 30 + durationScore + syncedScore;
 }
 
 function extractYtmLyricsBrowseId(node: unknown): string | null {
@@ -1651,8 +1730,14 @@ async function handleLyricsRequest(req: Request, res: Response): Promise<void> {
       });
       if (r.ok) {
         const data = (await r.json()) as ServerLyricsCandidate;
-        if (data?.syncedLyrics?.trim()) {
-          const payload: ServerLyricsPayload = { provider: 'LRCLIB', synced: true, rawLrc: data.syncedLyrics };
+        const evalRes = evaluateLrcQuality(data?.syncedLyrics, data?.duration || durationSec);
+        if (evalRes.valid && data?.syncedLyrics?.trim()) {
+          const payload: ServerLyricsPayload = {
+            provider: 'LRCLIB',
+            synced: true,
+            rawLrc: data.syncedLyrics,
+            matchedDurationSec: typeof data.duration === 'number' ? data.duration : undefined,
+          };
           SERVER_LYRICS_CACHE.set(cacheKey, { expiresAt: Date.now() + SERVER_LYRICS_TTL_MS, payload });
           res.json(payload);
           return;
@@ -1696,7 +1781,7 @@ async function handleLyricsRequest(req: Request, res: Response): Promise<void> {
           bestCandidate = { score, cand };
         }
       }
-      if (bestCandidate && bestCandidate.cand.syncedLyrics?.trim() && bestCandidate.score >= 95) {
+      if (bestCandidate && bestCandidate.cand.syncedLyrics?.trim() && bestCandidate.score >= 135) {
         break;
       }
     } catch {
@@ -1704,11 +1789,17 @@ async function handleLyricsRequest(req: Request, res: Response): Promise<void> {
     }
   }
 
-  if (bestCandidate?.cand.syncedLyrics?.trim()) {
+  const bestCandEval = evaluateLrcQuality(
+    bestCandidate?.cand.syncedLyrics,
+    bestCandidate?.cand.duration || durationSec
+  );
+  if (bestCandidate?.cand.syncedLyrics?.trim() && bestCandEval.valid) {
     const payload: ServerLyricsPayload = {
       provider: 'LRCLIB',
       synced: true,
       rawLrc: bestCandidate.cand.syncedLyrics,
+      matchedDurationSec:
+        typeof bestCandidate.cand.duration === 'number' ? bestCandidate.cand.duration : undefined,
     };
     SERVER_LYRICS_CACHE.set(cacheKey, { expiresAt: Date.now() + SERVER_LYRICS_TTL_MS, payload });
     res.json(payload);

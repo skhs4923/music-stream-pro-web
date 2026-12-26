@@ -20,18 +20,21 @@ export const LyricsView: React.FC = () => {
   const [syncOffsetSec, setSyncOffsetSec] = useState(0);
 
   const activeLineRef = useRef<HTMLButtonElement | null>(null);
+  const lastFetchedDurRef = useRef<number>(0);
   const romanize = settings.romanizeLyrics;
 
   const loadLyrics = useCallback(
-    async (force = false) => {
+    async (force = false, durOverride?: number) => {
       if (!currentTrack) {
         setLyrics(null);
         return;
       }
+      const effDur = durOverride && durOverride > 10 ? durOverride : duration > 10 ? duration : currentTrack.durationSec;
+      lastFetchedDurRef.current = effDur || 0;
       setLoading(true);
       const res = await fetchTrackLyrics(currentTrack, {
         force,
-        durationSec: duration > 10 ? duration : currentTrack.durationSec,
+        durationSec: effDur,
       });
       setLyrics(res);
       setLoading(false);
@@ -43,6 +46,7 @@ export const LyricsView: React.FC = () => {
     if (!currentTrack) {
       setLyrics(null);
       setSyncOffsetSec(0);
+      lastFetchedDurRef.current = 0;
       return;
     }
     let cancelled = false;
@@ -50,9 +54,11 @@ export const LyricsView: React.FC = () => {
     setSelectedLines([]);
     setShareMode(false);
     setSyncOffsetSec(getTrackLyricsOffsetSec(currentTrack.id));
+    const initDur = duration > 10 ? duration : currentTrack.durationSec;
+    lastFetchedDurRef.current = initDur || 0;
 
     fetchTrackLyrics(currentTrack, {
-      durationSec: duration > 10 ? duration : currentTrack.durationSec,
+      durationSec: initDur,
     }).then((res) => {
       if (!cancelled) {
         setLyrics(res);
@@ -65,6 +71,21 @@ export const LyricsView: React.FC = () => {
     // Re-run only when switching tracks (not on every duration tick)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentTrack?.id]);
+
+  // If the player reports a real duration that differs noticeably from the one used during lookup,
+  // re-fetch once so we match the exact track edit / music video length.
+  useEffect(() => {
+    if (!currentTrack || loading || duration <= 15) return;
+    if (lastFetchedDurRef.current <= 10 || Math.abs(duration - lastFetchedDurRef.current) > 12) {
+      const matchedDur = lyrics?.matchedDurationSec;
+      if (!matchedDur || Math.abs(duration - matchedDur) > 10) {
+        void loadLyrics(true, duration);
+      } else {
+        lastFetchedDurRef.current = duration;
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentTrack?.id, Math.round(duration / 5)]);
 
   const adjustOffset = (deltaSec: number) => {
     if (!currentTrack) return;
