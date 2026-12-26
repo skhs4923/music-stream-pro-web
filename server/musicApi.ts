@@ -1448,14 +1448,18 @@ function scoreLrcLibCandidate(
 
   let titleScore = tokenJaccard(targetTitle, candTitle);
   let exactTitleBonus = 0;
-  if (foldedCandTitle === foldedTargetTitle) {
+  const compactTargetT = foldedTargetTitle.replace(/\s+/g, '');
+  const compactCandT = foldedCandTitle.replace(/\s+/g, '');
+  if (foldedCandTitle === foldedTargetTitle || (compactCandT && compactCandT === compactTargetT)) {
     titleScore = 1.0;
     exactTitleBonus = 22;
   } else if (
     foldedTargetTitle.length >= 3 &&
-    (foldedCandTitle.includes(foldedTargetTitle) || foldedTargetTitle.includes(foldedCandTitle))
+    (foldedCandTitle.includes(foldedTargetTitle) ||
+      foldedTargetTitle.includes(foldedCandTitle) ||
+      (compactCandT.length >= 5 && (compactTargetT.includes(compactCandT) || compactCandT.includes(compactTargetT))))
   ) {
-    titleScore = Math.max(titleScore, 0.72);
+    titleScore = Math.max(titleScore, 0.78);
   }
   if (titleScore < 0.25) return -1000;
 
@@ -1484,7 +1488,8 @@ function scoreLrcLibCandidate(
 
   const candDur = typeof cand.duration === 'number' ? cand.duration : 0;
   let durationScore = 0;
-  if (targetDurationSec > 10 && candDur > 10) {
+  // 210s is the search-parser fallback placeholder when YouTube doesn't include length; don't over-penalize it
+  if (targetDurationSec > 10 && targetDurationSec !== 210 && candDur > 10) {
     const delta = Math.abs(candDur - targetDurationSec);
     if (delta <= 3) durationScore = 45;
     else if (delta <= 8) durationScore = 32;
@@ -1751,7 +1756,10 @@ async function handleLyricsRequest(req: Request, res: Response): Promise<void> {
     }
   }
 
-  // 2. LRCLIB /api/search with title + artist + simplified + vowel-folded queries, scored accurately
+  // 2. LRCLIB /api/search with title + artist + simplified + vowel-folded + joined-word queries (e.g. Avarivara Jothe -> Avarivarajothe)
+  const titleWords = norm.simpleTitle.split(/\s+/).filter((w) => w.length >= 2);
+  const joinedFirstTwo = titleWords.length >= 2 ? `${titleWords[0]}${titleWords[1]}` : '';
+  const joinedAll = titleWords.length >= 2 && titleWords.length <= 4 ? titleWords.join('') : '';
   const queries = Array.from(
     new Set(
       [
@@ -1760,6 +1768,8 @@ async function handleLyricsRequest(req: Request, res: Response): Promise<void> {
         norm.simpleTitle,
         compactTitle && compactTitle !== norm.simpleTitle ? `${compactTitle} ${norm.primaryArtist}`.trim() : '',
         compactTitle && compactTitle !== norm.simpleTitle ? compactTitle : '',
+        joinedFirstTwo,
+        joinedAll && joinedAll !== joinedFirstTwo ? joinedAll : '',
       ].filter((q) => q.length >= 2)
     )
   );
