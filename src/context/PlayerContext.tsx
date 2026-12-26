@@ -300,10 +300,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     persistCurrentPlaybackNow();
   }, [currentTrack, queue, queueIndex, playingFrom, activeEngine, shuffle, repeat, isPlaying, persistCurrentPlaybackNow]);
 
-  // Throttled position persistence while playing (every 2.5s)
+  // Throttled position persistence while playing (every 5s to keep playback smooth; flushed instantly on pause/seek/hide)
   useEffect(() => {
     if (!isPlaying) return;
-    if (Date.now() - lastPersistMsRef.current >= 2500) {
+    if (Date.now() - lastPersistMsRef.current >= 5000) {
       persistCurrentPlaybackNow();
     }
   }, [isPlaying, currentTime, persistCurrentPlaybackNow]);

@@ -3,11 +3,91 @@ import { Check, Languages, Loader2, Mic2, RefreshCw, Share2 } from 'lucide-react
 import {
   fetchTrackLyrics,
   getTrackLyricsOffsetSec,
+  LyricLine,
   LyricsResult,
   setTrackLyricsOffsetSec,
 } from '../services/lyricsService';
 import { usePlayer } from '../context/PlayerContext';
 import { useCloudLibrary } from '../context/CloudLibraryContext';
+
+interface LyricLineRowProps {
+  line: LyricLine;
+  idx: number;
+  isSynced: boolean;
+  isActive: boolean;
+  isPast: boolean;
+  isSelected: boolean;
+  shareMode: boolean;
+  romanize: boolean;
+  activeTimeSec: number;
+  activeLineRef: React.RefObject<HTMLButtonElement | null>;
+  onLineClick: (idx: number, timeSec: number) => void;
+}
+
+const LyricLineRow = React.memo<LyricLineRowProps>(
+  ({
+    line,
+    idx,
+    isSynced,
+    isActive,
+    isPast,
+    isSelected,
+    shareMode,
+    romanize,
+    activeTimeSec,
+    activeLineRef,
+    onLineClick,
+  }) => (
+    <button
+      ref={isActive ? activeLineRef : null}
+      onClick={() => onLineClick(idx, line.timeSec)}
+      className={`w-full text-left block rounded-xl px-3 py-2 transition-colors cursor-pointer ${
+        shareMode && isSelected ? 'bg-[#1DB954]/25 ring-1 ring-[#1DB954]' : 'hover:bg-white/10'
+      }`}
+    >
+      <div
+        className={`text-xl sm:text-2xl md:text-3xl font-bold leading-snug tracking-tight ${
+          !isSynced
+            ? 'text-white/90'
+            : isActive
+            ? 'text-white opacity-100'
+            : isPast
+            ? 'text-white/55'
+            : 'text-white/40'
+        }`}
+      >
+        {line.words.map((word, wIdx) => {
+          const displayWord = romanize ? word.romanized || word.text : word.text;
+          const isWordSung = isActive && activeTimeSec >= word.startSec;
+          const isCurrentWord =
+            isActive && activeTimeSec >= word.startSec && activeTimeSec <= word.endSec + 0.15;
+
+          return (
+            <span
+              key={wIdx}
+              className={`inline-block mr-[0.3em] ${
+                isCurrentWord
+                  ? 'text-[#1DB954]'
+                  : isWordSung
+                  ? 'text-white'
+                  : isActive
+                  ? 'text-white/50'
+                  : ''
+              }`}
+            >
+              {displayWord}
+            </span>
+          );
+        })}
+      </div>
+
+      {romanize && line.romanized !== line.text && (
+        <p className="mt-1 text-xs sm:text-sm text-white/55 font-normal">{line.text}</p>
+      )}
+    </button>
+  )
+);
+LyricLineRow.displayName = 'LyricLineRow';
 
 export const LyricsView: React.FC = () => {
   const { currentTrack, currentTime, duration, seekTo } = usePlayer();
@@ -110,6 +190,17 @@ export const LyricsView: React.FC = () => {
         return acc;
       }, -1) ?? -1
     : -1;
+
+  const handleLineClick = useCallback(
+    (idx: number, timeSec: number) => {
+      if (shareMode) {
+        handleToggleSelectLine(idx);
+      } else if (isSynced) {
+        seekTo(Math.max(0, timeSec - syncOffsetSec));
+      }
+    },
+    [isSynced, seekTo, shareMode, syncOffsetSec]
+  );
 
   // Smooth auto-scroll active line into view
   useEffect(() => {
@@ -287,62 +378,20 @@ export const LyricsView: React.FC = () => {
             const isSelected = selectedLines.includes(idx);
 
             return (
-              <button
+              <LyricLineRow
                 key={`${line.timeSec}-${idx}`}
-                ref={isActive ? activeLineRef : null}
-                onClick={() => {
-                  if (shareMode) {
-                    handleToggleSelectLine(idx);
-                  } else if (isSynced) {
-                    seekTo(Math.max(0, line.timeSec - syncOffsetSec));
-                  }
-                }}
-                className={`w-full text-left block rounded-xl px-3 py-2 transition-all cursor-pointer ${
-                  shareMode && isSelected
-                    ? 'bg-[#1DB954]/25 ring-1 ring-[#1DB954]'
-                    : 'hover:bg-white/10'
-                }`}
-              >
-                <div
-                  className={`text-xl sm:text-2xl md:text-3xl font-bold leading-snug tracking-tight transition-opacity ${
-                    !isSynced
-                      ? 'text-white/90'
-                      : isActive
-                      ? 'text-white opacity-100'
-                      : isPast
-                      ? 'text-white/55'
-                      : 'text-white/40'
-                  }`}
-                >
-                  {line.words.map((word, wIdx) => {
-                    const displayWord = romanize ? word.romanized || word.text : word.text;
-                    const isWordSung = isActive && effectiveTime >= word.startSec;
-                    const isCurrentWord =
-                      isActive && effectiveTime >= word.startSec && effectiveTime <= word.endSec + 0.15;
-
-                    return (
-                      <span
-                        key={wIdx}
-                        className={`inline-block mr-[0.3em] transition-colors duration-150 ${
-                          isCurrentWord
-                            ? 'text-[#1DB954]'
-                            : isWordSung
-                            ? 'text-white'
-                            : isActive
-                            ? 'text-white/50'
-                            : ''
-                        }`}
-                      >
-                        {displayWord}
-                      </span>
-                    );
-                  })}
-                </div>
-
-                {romanize && line.romanized !== line.text && (
-                  <p className="mt-1 text-xs sm:text-sm text-white/55 font-normal">{line.text}</p>
-                )}
-              </button>
+                line={line}
+                idx={idx}
+                isSynced={isSynced}
+                isActive={isActive}
+                isPast={isPast}
+                isSelected={isSelected}
+                shareMode={shareMode}
+                romanize={romanize}
+                activeTimeSec={isActive ? effectiveTime : -1}
+                activeLineRef={activeLineRef}
+                onLineClick={handleLineClick}
+              />
             );
           })
         )}

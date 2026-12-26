@@ -221,7 +221,7 @@ export const FullScreenPlayer: React.FC<FullScreenPlayerProps> = ({
                 </div>
 
                 {/* Credits Card */}
-                <div className="bg-[#181818]/95 backdrop-blur-md border border-white/12 rounded-xl p-5 space-y-4 shadow-xl">
+                <div className="bg-[#181818]/95 border border-white/12 rounded-xl p-5 space-y-4 shadow-xl">
                   <div className="flex items-center justify-between">
                     <h3 className="text-sm font-bold text-white">Credits</h3>
                     {credits.year && <span className="text-xs text-white/55 tabular-nums">{credits.year}</span>}
@@ -276,7 +276,7 @@ export const FullScreenPlayer: React.FC<FullScreenPlayerProps> = ({
           )}
 
           {fullScreenTab === 'lyrics' && (
-            <div className="h-[calc(100vh-300px)] min-h-[360px] bg-[#181818]/95 backdrop-blur-md border border-white/12 rounded-2xl p-4 sm:p-6 shadow-2xl">
+            <div className="h-[calc(100vh-300px)] min-h-[360px] bg-[#181818]/95 border border-white/12 rounded-2xl p-4 sm:p-6 shadow-2xl">
               <LyricsView />
             </div>
           )}
@@ -312,7 +312,7 @@ export const FullScreenPlayer: React.FC<FullScreenPlayerProps> = ({
               </div>
 
               {/* Current Track */}
-              <div className="bg-[#181818]/95 backdrop-blur-md border border-[#1DB954]/35 rounded-xl p-3 flex items-center gap-3">
+              <div className="bg-[#181818]/95 border border-[#1DB954]/35 rounded-xl p-3 flex items-center gap-3">
                 <ArtworkImage src={currentTrack.artworkUrl} alt={currentTrack.title} className="w-12 h-12" />
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-semibold text-[#1DB954]">Now Playing</p>
@@ -383,7 +383,7 @@ export const FullScreenPlayer: React.FC<FullScreenPlayerProps> = ({
           )}
 
           {fullScreenTab === 'eq' && (
-            <div className="max-w-xl mx-auto bg-[#181818]/95 backdrop-blur-md border border-white/12 rounded-xl p-5 shadow-xl">
+            <div className="max-w-xl mx-auto bg-[#181818]/95 border border-white/12 rounded-xl p-5 shadow-xl">
               <EqualizerPanel />
             </div>
           )}
@@ -391,7 +391,7 @@ export const FullScreenPlayer: React.FC<FullScreenPlayerProps> = ({
       </div>
 
       {/* Bottom Full-Screen Transport Controls */}
-      <div className="px-4 sm:px-8 py-4 bg-[#121212]/95 backdrop-blur-md border-t border-white/12 shrink-0">
+      <div className="px-4 sm:px-8 py-4 bg-[#121212]/95 border-t border-white/12 shrink-0">
         <div className="max-w-3xl mx-auto space-y-3">
           {/* Seek Bar */}
           <div className="flex items-center gap-3">
