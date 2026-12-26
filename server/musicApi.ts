@@ -1260,8 +1260,537 @@ async function fetchRemainingSpotifyTracksViaPathfinder(
   return out;
 }
 
+// =========================================================================
+// Multi-Provider Lyrics Endpoint (/api/lyrics)
+// =========================================================================
+interface ServerLyricsCandidate {
+  id?: number;
+  trackName?: string;
+  name?: string;
+  artistName?: string;
+  duration?: number;
+  syncedLyrics?: string | null;
+  plainLyrics?: string | null;
+}
+
+interface ServerLyricsPayload {
+  provider: 'LRCLIB' | 'YT Music' | 'YouTube' | 'Lyrics.ovh' | 'None';
+  synced: boolean;
+  rawLrc?: string;
+  plainLyrics?: string;
+}
+
+const SERVER_LYRICS_CACHE = new Map<string, { expiresAt: number; payload: ServerLyricsPayload }>();
+const SERVER_LYRICS_TTL_MS = 30 * 60 * 1000;
+
+function normalizeLyricsQuery(rawTitle: string, rawArtist: string): {
+  cleanTitle: string;
+  cleanArtist: string;
+  simpleTitle: string;
+  primaryArtist: string;
+} {
+  const bracketNoise =
+    /[\(\[\{]\s*(?:official\s*(?:music\s*)?(?:video|audio|lyric(?:al)?\s*video|visualizer|hd|4k)?|lyric(?:s|al)?(?:\s*video)?|full\s*(?:video|song|audio)|video\s*song|audio\s*song|audio\s*only|music\s*video|visualizer|hd|4k|hq|remaster(?:ed)?(?:\s*\d{4})?|live(?:\s*performance)?|explicit|clean|slowed|reverb|sped\s*up|from\s*["'“”]?[^)\]}]*["'“”]?|feat\.?[^)\]}]*|ft\.?[^)\]}]*|featuring[^)\]}]*)\s*[\)\]\}]/gi;
+  let cleanTitle = rawTitle.trim();
+  for (let i = 0; i < 3; i++) {
+    cleanTitle = cleanTitle.replace(bracketNoise, ' ');
+  }
+  cleanTitle = cleanTitle
+    .replace(/(?:\s*[-–—|•]\s*|\s+)from\s+["'“”][^"'“”]+["'“”]/gi, ' ')
+    .replace(/\s*\|.*$/, ' ')
+    .replace(/\s*[-–—]\s*(?:official\s*(?:video|audio|music\s*video)|lyric(?:s|al)?(?:\s*video)?|full\s*(?:video|song)|video\s*song|hd|4k|topic)\s*$/gi, ' ')
+    .replace(/\s+(?:feat\.?|ft\.?|featuring)\s+.+$/gi, ' ')
+    .replace(/[•★☆♪♫~]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+    .replace(/^[\-–—:"']+|[\-–—:"']+$/g, '');
+  if (!cleanTitle) cleanTitle = rawTitle.trim();
+
+  let cleanArtist = rawArtist
+    .trim()
+    .replace(/\s*(?:-\s*topic|vevo|official)\s*$/gi, ' ')
+    .replace(/\s+(?:feat\.?|ft\.?|featuring)\s+.+$/gi, ' ')
+    .replace(/[•★☆♪♫~]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+    .replace(/^[\-–—,]+|[\-–—,]+$/g, '');
+  if (/^(unknown artist|various artists)$/i.test(cleanArtist)) {
+    cleanArtist = '';
+  }
+
+  const simpleTitle =
+    cleanTitle
+      .split(/\s+[-–—/]\s+/)[0]
+      .replace(/\([^)]*\)|\[[^\]]*]/g, ' ')
+      .replace(/\s{2,}/g, ' ')
+      .trim() || cleanTitle;
+
+  const primaryArtist =
+    cleanArtist
+      .split(/\s*(?:,|&|;|\/|\bx\b)\s*/i)
+      .map((s) => s.trim())
+      .find(Boolean) || '';
+
+  return { cleanTitle, cleanArtist, simpleTitle, primaryArtist };
+}
+
+function foldTranslitVowels(input: string): string {
+  return input
+    .toLowerCase()
+    .replace(/aa+/g, 'a')
+    .replace(/ee+/g, 'i')
+    .replace(/oo+/g, 'u')
+    .replace(/ii+/g, 'i')
+    .replace(/uu+/g, 'u')
+    .replace(/ph/g, 'f')
+    .replace(/bh/g, 'b')
+    .replace(/dh/g, 'd')
+    .replace(/th/g, 't')
+    .replace(/kh/g, 'k')
+    .replace(/gh/g, 'g')
+    .replace(/sh/g, 's')
+    .replace(/v/g, 'w')
+    .replace(/[^a-z0-9\u0900-\u0d7f\u3040-\u9fff\uac00-\ud7af\s]/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function buildCompactVowelVariant(text: string): string {
+  return text
+    .replace(/aa/gi, 'a')
+    .replace(/ee/gi, 'e')
+    .replace(/oo/gi, 'o')
+    .replace(/ii/gi, 'i')
+    .replace(/uu/gi, 'u')
+    .trim();
+}
+
+function tokenJaccard(a: string, b: string): number {
+  const ta = new Set(foldTranslitVowels(a).split(/\s+/).filter((t) => t.length >= 2));
+  const tb = new Set(foldTranslitVowels(b).split(/\s+/).filter((t) => t.length >= 2));
+  if (ta.size === 0 || tb.size === 0) return 0;
+  let inter = 0;
+  for (const tok of ta) {
+    if (tb.has(tok)) inter++;
+  }
+  return inter / Math.max(1, ta.size + tb.size - inter);
+}
+
+function scoreLrcLibCandidate(
+  cand: ServerLyricsCandidate,
+  targetTitle: string,
+  targetArtist: string,
+  targetDurationSec: number
+): number {
+  const candTitle = (cand.trackName || cand.name || '').trim();
+  const candArtist = (cand.artistName || '').trim();
+  const foldedTargetTitle = foldTranslitVowels(targetTitle);
+  const foldedCandTitle = foldTranslitVowels(candTitle);
+  if (!foldedCandTitle) return -1000;
+
+  let titleScore = tokenJaccard(targetTitle, candTitle);
+  if (foldedCandTitle === foldedTargetTitle) titleScore = 1.0;
+  else if (
+    foldedTargetTitle.length >= 3 &&
+    (foldedCandTitle.includes(foldedTargetTitle) || foldedTargetTitle.includes(foldedCandTitle))
+  ) {
+    titleScore = Math.max(titleScore, 0.72);
+  }
+  if (titleScore < 0.25) return -1000;
+
+  let artistScore = 0.5;
+  if (targetArtist) {
+    const fTargetA = foldTranslitVowels(targetArtist);
+    const fCandA = foldTranslitVowels(candArtist);
+    if (fCandA && (fCandA === fTargetA || fCandA.includes(fTargetA) || fTargetA.includes(fCandA))) {
+      artistScore = 1.0;
+    } else {
+      artistScore = tokenJaccard(targetArtist, candArtist);
+    }
+  }
+
+  let durationScore = 0;
+  const candDur = typeof cand.duration === 'number' ? cand.duration : 0;
+  if (targetDurationSec > 10 && candDur > 10) {
+    const delta = Math.abs(candDur - targetDurationSec);
+    if (delta <= 3) durationScore = 40;
+    else if (delta <= 8) durationScore = 28;
+    else if (delta <= 15) durationScore = 14;
+    else if (delta <= 25) durationScore = 0;
+    else if (delta <= 40) durationScore = -25;
+    else durationScore = -60;
+  }
+
+  const syncedBonus = cand.syncedLyrics?.trim() ? 35 : cand.plainLyrics?.trim() ? 8 : -1000;
+  return titleScore * 55 + artistScore * 30 + durationScore + syncedBonus;
+}
+
+function extractYtmLyricsBrowseId(node: unknown): string | null {
+  if (!node || typeof node !== 'object') return null;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const found = extractYtmLyricsBrowseId(item);
+      if (found) return found;
+    }
+    return null;
+  }
+  const obj = node as Record<string, unknown>;
+  if (typeof obj.browseId === 'string' && obj.browseId.startsWith('MPLYt_')) {
+    return obj.browseId;
+  }
+  for (const val of Object.values(obj)) {
+    const found = extractYtmLyricsBrowseId(val);
+    if (found) return found;
+  }
+  return null;
+}
+
+function extractYtmDescriptionLyrics(node: unknown): string | null {
+  if (!node || typeof node !== 'object') return null;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const found = extractYtmDescriptionLyrics(item);
+      if (found) return found;
+    }
+    return null;
+  }
+  const obj = node as Record<string, unknown>;
+  const shelf = obj.musicDescriptionShelfRenderer as {
+    description?: { runs?: Array<{ text?: string }> };
+  } | undefined;
+  if (shelf?.description?.runs?.length) {
+    const text = shelf.description.runs.map((r) => r.text || '').join('').trim();
+    if (text && !/^lyrics not available$/i.test(text)) return text;
+  }
+  for (const val of Object.values(obj)) {
+    const found = extractYtmDescriptionLyrics(val);
+    if (found) return found;
+  }
+  return null;
+}
+
+function extractYtmTimedLyricsLrc(node: unknown): string | null {
+  if (!node || typeof node !== 'object') return null;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const found = extractYtmTimedLyricsLrc(item);
+      if (found) return found;
+    }
+    return null;
+  }
+  const obj = node as Record<string, unknown>;
+  const timedData = obj.timedLyricsData;
+  if (Array.isArray(timedData) && timedData.length > 0) {
+    const lines: string[] = [];
+    for (const row of timedData) {
+      const r = row as {
+        lyricLine?: string;
+        cueRange?: { startTimeMilliseconds?: string | number };
+      };
+      const text = (r.lyricLine || '').trim();
+      const startMs = Number(r.cueRange?.startTimeMilliseconds);
+      if (!text || !Number.isFinite(startMs) || startMs < 0) continue;
+      const mins = Math.floor(startMs / 60000);
+      const secs = Math.floor((startMs % 60000) / 1000);
+      const cs = Math.floor((startMs % 1000) / 10);
+      lines.push(
+        `[${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(cs).padStart(2, '0')}]${text}`
+      );
+    }
+    if (lines.length > 0) return lines.join('\n');
+  }
+  for (const val of Object.values(obj)) {
+    const found = extractYtmTimedLyricsLrc(val);
+    if (found) return found;
+  }
+  return null;
+}
+
+async function fetchYtmLyricsServer(videoId: string): Promise<ServerLyricsPayload | null> {
+  if (!VIDEO_ID_REGEX.test(videoId)) return null;
+  const ctx = { client: { clientName: 'WEB_REMIX', clientVersion: '1.20250101.01.00', hl: 'en', gl: 'US' } };
+  const headers = {
+    'Content-Type': 'application/json',
+    'User-Agent': BROWSER_UA,
+    Origin: 'https://music.youtube.com',
+    Referer: 'https://music.youtube.com/',
+    'X-YouTube-Client-Name': '67',
+    'X-YouTube-Client-Version': '1.20250101.01.00',
+  };
+  try {
+    const nextResp = await fetch('https://music.youtube.com/youtubei/v1/next?prettyPrint=false', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ videoId, isAudioOnly: true, context: ctx }),
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!nextResp.ok) return null;
+    const nextJson = await nextResp.json();
+    const browseId = extractYtmLyricsBrowseId(nextJson);
+    if (!browseId) return null;
+
+    const browseResp = await fetch('https://music.youtube.com/youtubei/v1/browse?prettyPrint=false', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ browseId, context: ctx }),
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!browseResp.ok) return null;
+    const browseJson = await browseResp.json();
+
+    const timedLrc = extractYtmTimedLyricsLrc(browseJson);
+    if (timedLrc) {
+      return { provider: 'YT Music', synced: true, rawLrc: timedLrc };
+    }
+    const plain = extractYtmDescriptionLyrics(browseJson);
+    if (plain) {
+      return { provider: 'YT Music', synced: false, plainLyrics: plain };
+    }
+  } catch {
+    // ignore and continue fallback
+  }
+  return null;
+}
+
+async function fetchTimedTextServer(videoId: string): Promise<ServerLyricsPayload | null> {
+  if (!VIDEO_ID_REGEX.test(videoId)) return null;
+  try {
+    const listResp = await fetch(`https://www.youtube.com/api/timedtext?type=list&v=${encodeURIComponent(videoId)}`, {
+      headers: { 'User-Agent': BROWSER_UA },
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!listResp.ok) return null;
+    const xml = await listResp.text();
+    const tracks: Array<{ lang: string; name: string; kind: string }> = [];
+    const trackRegex = /<track\b([^>]+)\/?>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = trackRegex.exec(xml)) !== null) {
+      const attrs = m[1];
+      const lang = /lang_code="([^"]*)"/i.exec(attrs)?.[1] || '';
+      const name = /name="([^"]*)"/i.exec(attrs)?.[1] || '';
+      const kind = /kind="([^"]*)"/i.exec(attrs)?.[1] || '';
+      if (lang) tracks.push({ lang, name, kind });
+    }
+    if (tracks.length === 0) return null;
+    tracks.sort((a, b) => {
+      const score = (t: { lang: string; name: string; kind: string }) =>
+        (t.kind !== 'asr' ? 100 : 0) + (/lyric|music/i.test(t.name) ? 50 : 0) + (/^(hi|kn|ta|te|en)$/i.test(t.lang) ? 10 : 0);
+      return score(b) - score(a);
+    });
+    for (const t of tracks.slice(0, 2)) {
+      const params = new URLSearchParams({ v: videoId, lang: t.lang, fmt: 'json3' });
+      if (t.name) params.set('name', t.name);
+      if (t.kind) params.set('kind', t.kind);
+      const capResp = await fetch(`https://www.youtube.com/api/timedtext?${params.toString()}`, {
+        headers: { 'User-Agent': BROWSER_UA },
+        signal: AbortSignal.timeout(4500),
+      });
+      if (!capResp.ok) continue;
+      const json = (await capResp.json()) as {
+        events?: Array<{ tStartMs?: number; segs?: Array<{ utf8?: string }> }>;
+      };
+      const events = json?.events;
+      if (!Array.isArray(events)) continue;
+      const lrcLines: string[] = [];
+      for (const ev of events) {
+        if (typeof ev.tStartMs !== 'number' || !Array.isArray(ev.segs)) continue;
+        const text = ev.segs.map((s) => (s.utf8 || '').replace(/\n/g, ' ')).join('').trim();
+        if (!text) continue;
+        const ms = Math.max(0, ev.tStartMs);
+        const mins = Math.floor(ms / 60000);
+        const secs = Math.floor((ms % 60000) / 1000);
+        const cs = Math.floor((ms % 1000) / 10);
+        lrcLines.push(
+          `[${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(cs).padStart(2, '0')}]${text}`
+        );
+      }
+      if (lrcLines.length > 0) {
+        return { provider: 'YouTube', synced: true, rawLrc: lrcLines.join('\n') };
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+async function handleLyricsRequest(req: Request, res: Response): Promise<void> {
+  const rawTitle = String(req.query.title || '').trim();
+  const rawArtist = String(req.query.artist || '').trim();
+  const videoId = String(req.query.videoId || '').trim();
+  const durationSec = Math.max(0, Number(req.query.duration) || 0);
+
+  if (!rawTitle) {
+    res.status(400).json({ error: 'Missing title query param' });
+    return;
+  }
+
+  const cacheKey = `${videoId}|${foldTranslitVowels(rawTitle)}|${foldTranslitVowels(rawArtist)}|${Math.round(durationSec / 5)}`;
+  const cached = SERVER_LYRICS_CACHE.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    res.json(cached.payload);
+    return;
+  }
+
+  const norm = normalizeLyricsQuery(rawTitle, rawArtist);
+  const compactTitle = buildCompactVowelVariant(norm.simpleTitle);
+  const headers = { 'User-Agent': 'MusicStreamPro/1.0 (Web)' };
+
+  // 1. LRCLIB exact /api/get (with duration when available)
+  let bestPlainFallback: ServerLyricsPayload | null = null;
+  if (norm.cleanArtist) {
+    const getParams = new URLSearchParams({
+      artist_name: norm.cleanArtist,
+      track_name: norm.cleanTitle,
+    });
+    if (durationSec > 10) getParams.set('duration', String(Math.round(durationSec)));
+    try {
+      const r = await fetch(`https://lrclib.net/api/get?${getParams.toString()}`, {
+        headers,
+        signal: AbortSignal.timeout(5500),
+      });
+      if (r.ok) {
+        const data = (await r.json()) as ServerLyricsCandidate;
+        if (data?.syncedLyrics?.trim()) {
+          const payload: ServerLyricsPayload = { provider: 'LRCLIB', synced: true, rawLrc: data.syncedLyrics };
+          SERVER_LYRICS_CACHE.set(cacheKey, { expiresAt: Date.now() + SERVER_LYRICS_TTL_MS, payload });
+          res.json(payload);
+          return;
+        }
+        if (data?.plainLyrics?.trim() && !bestPlainFallback) {
+          bestPlainFallback = { provider: 'LRCLIB', synced: false, plainLyrics: data.plainLyrics };
+        }
+      }
+    } catch {
+      // continue to search
+    }
+  }
+
+  // 2. LRCLIB /api/search with title + artist + simplified + vowel-folded queries, scored accurately
+  const queries = Array.from(
+    new Set(
+      [
+        `${norm.cleanTitle} ${norm.cleanArtist}`.trim(),
+        `${norm.simpleTitle} ${norm.primaryArtist}`.trim(),
+        norm.simpleTitle,
+        compactTitle && compactTitle !== norm.simpleTitle ? `${compactTitle} ${norm.primaryArtist}`.trim() : '',
+        compactTitle && compactTitle !== norm.simpleTitle ? compactTitle : '',
+      ].filter((q) => q.length >= 2)
+    )
+  );
+
+  let bestCandidate: { score: number; cand: ServerLyricsCandidate } | null = null;
+  for (const q of queries) {
+    try {
+      const r = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, {
+        headers,
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!r.ok) continue;
+      const arr = (await r.json()) as ServerLyricsCandidate[];
+      if (!Array.isArray(arr) || arr.length === 0) continue;
+      for (const cand of arr) {
+        const score = scoreLrcLibCandidate(cand, norm.simpleTitle, norm.primaryArtist || norm.cleanArtist, durationSec);
+        if (score < 20) continue;
+        if (!bestCandidate || score > bestCandidate.score) {
+          bestCandidate = { score, cand };
+        }
+      }
+      if (bestCandidate && bestCandidate.cand.syncedLyrics?.trim() && bestCandidate.score >= 95) {
+        break;
+      }
+    } catch {
+      // try next query
+    }
+  }
+
+  if (bestCandidate?.cand.syncedLyrics?.trim()) {
+    const payload: ServerLyricsPayload = {
+      provider: 'LRCLIB',
+      synced: true,
+      rawLrc: bestCandidate.cand.syncedLyrics,
+    };
+    SERVER_LYRICS_CACHE.set(cacheKey, { expiresAt: Date.now() + SERVER_LYRICS_TTL_MS, payload });
+    res.json(payload);
+    return;
+  }
+  if (bestCandidate?.cand.plainLyrics?.trim() && !bestPlainFallback) {
+    bestPlainFallback = {
+      provider: 'LRCLIB',
+      synced: false,
+      plainLyrics: bestCandidate.cand.plainLyrics,
+    };
+  }
+
+  // 3. YouTube Music Innertube lyrics (synced timedLyricsData when present)
+  if (videoId) {
+    const ytm = await fetchYtmLyricsServer(videoId);
+    if (ytm?.synced) {
+      SERVER_LYRICS_CACHE.set(cacheKey, { expiresAt: Date.now() + SERVER_LYRICS_TTL_MS, payload: ytm });
+      res.json(ytm);
+      return;
+    }
+    if (ytm && !bestPlainFallback) {
+      bestPlainFallback = ytm;
+    }
+
+    // 4. YouTube TimedText captions (synced)
+    const ytCap = await fetchTimedTextServer(videoId);
+    if (ytCap?.synced) {
+      SERVER_LYRICS_CACHE.set(cacheKey, { expiresAt: Date.now() + SERVER_LYRICS_TTL_MS, payload: ytCap });
+      res.json(ytCap);
+      return;
+    }
+  }
+
+  // 5. Return plain LRCLIB / YTM lyrics if we already found them
+  if (bestPlainFallback) {
+    SERVER_LYRICS_CACHE.set(cacheKey, { expiresAt: Date.now() + SERVER_LYRICS_TTL_MS, payload: bestPlainFallback });
+    res.json(bestPlainFallback);
+    return;
+  }
+
+  // 6. Lyrics.ovh public plain-lyrics fallback
+  const ovhPairs = Array.from(
+    new Set(
+      [
+        norm.cleanArtist && norm.cleanTitle ? `${norm.cleanArtist}|||${norm.cleanTitle}` : '',
+        norm.primaryArtist && norm.simpleTitle ? `${norm.primaryArtist}|||${norm.simpleTitle}` : '',
+        norm.primaryArtist && compactTitle ? `${norm.primaryArtist}|||${compactTitle}` : '',
+      ].filter(Boolean)
+    )
+  );
+  for (const pair of ovhPairs) {
+    const [a, t] = pair.split('|||');
+    try {
+      const r = await fetch(`https://api.lyrics.ovh/v1/${encodeURIComponent(a)}/${encodeURIComponent(t)}`, {
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!r.ok) continue;
+      const data = (await r.json()) as { lyrics?: string };
+      const cleaned = (data?.lyrics || '')
+        .replace(/\r\n/g, '\n')
+        .split('\n')
+        .filter((line, idx) => !(idx === 0 && /^paroles de la chanson/i.test(line)))
+        .join('\n')
+        .trim();
+      if (cleaned) {
+        const payload: ServerLyricsPayload = { provider: 'Lyrics.ovh', synced: false, plainLyrics: cleaned };
+        SERVER_LYRICS_CACHE.set(cacheKey, { expiresAt: Date.now() + SERVER_LYRICS_TTL_MS, payload });
+        res.json(payload);
+        return;
+      }
+    } catch {
+      // continue
+    }
+  }
+
+  res.json({ provider: 'None', synced: false });
+}
+
 export function registerMusicApiRoutes(app: Express): void {
   app.get('/api/search', handleSearchRequest);
   app.get('/api/related', handleRelatedRequest);
   app.get('/api/import-spotify', handleSpotifyImportRequest);
+  app.get('/api/lyrics', handleLyricsRequest);
 }

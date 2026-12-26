@@ -1,32 +1,59 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Check, Languages, Loader2, Mic2, Share2 } from 'lucide-react';
-import { fetchTrackLyrics, LyricsResult } from '../services/lyricsService';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Check, Languages, Loader2, Mic2, RefreshCw, Share2 } from 'lucide-react';
+import {
+  fetchTrackLyrics,
+  getTrackLyricsOffsetSec,
+  LyricsResult,
+  setTrackLyricsOffsetSec,
+} from '../services/lyricsService';
 import { usePlayer } from '../context/PlayerContext';
 import { useCloudLibrary } from '../context/CloudLibraryContext';
 
 export const LyricsView: React.FC = () => {
-  const { currentTrack, currentTime, seekTo } = usePlayer();
+  const { currentTrack, currentTime, duration, seekTo } = usePlayer();
   const { settings, updateSettings, showToast } = useCloudLibrary();
 
   const [lyrics, setLyrics] = useState<LyricsResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [selectedLines, setSelectedLines] = useState<number[]>([]);
   const [shareMode, setShareMode] = useState(false);
+  const [syncOffsetSec, setSyncOffsetSec] = useState(0);
 
   const activeLineRef = useRef<HTMLButtonElement | null>(null);
   const romanize = settings.romanizeLyrics;
 
+  const loadLyrics = useCallback(
+    async (force = false) => {
+      if (!currentTrack) {
+        setLyrics(null);
+        return;
+      }
+      setLoading(true);
+      const res = await fetchTrackLyrics(currentTrack, {
+        force,
+        durationSec: duration > 10 ? duration : currentTrack.durationSec,
+      });
+      setLyrics(res);
+      setLoading(false);
+    },
+    [currentTrack, duration]
+  );
+
   useEffect(() => {
     if (!currentTrack) {
       setLyrics(null);
+      setSyncOffsetSec(0);
       return;
     }
     let cancelled = false;
     setLoading(true);
     setSelectedLines([]);
     setShareMode(false);
+    setSyncOffsetSec(getTrackLyricsOffsetSec(currentTrack.id));
 
-    fetchTrackLyrics(currentTrack).then((res) => {
+    fetchTrackLyrics(currentTrack, {
+      durationSec: duration > 10 ? duration : currentTrack.durationSec,
+    }).then((res) => {
       if (!cancelled) {
         setLyrics(res);
         setLoading(false);
@@ -35,20 +62,40 @@ export const LyricsView: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [currentTrack]);
+    // Re-run only when switching tracks (not on every duration tick)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentTrack?.id]);
 
-  // Determine currently active lyric line
-  const activeIdx = lyrics?.lines.reduce((acc, line, idx) => {
-    if (currentTime >= line.timeSec - 0.15) return idx;
-    return acc;
-  }, -1) ?? -1;
+  const adjustOffset = (deltaSec: number) => {
+    if (!currentTrack) return;
+    const next = Math.max(-30, Math.min(30, Math.round((syncOffsetSec + deltaSec) * 10) / 10));
+    setSyncOffsetSec(next);
+    setTrackLyricsOffsetSec(currentTrack.id, next);
+  };
+
+  const resetOffset = () => {
+    if (!currentTrack) return;
+    setSyncOffsetSec(0);
+    setTrackLyricsOffsetSec(currentTrack.id, 0);
+  };
+
+  const effectiveTime = Math.max(0, currentTime + syncOffsetSec);
+
+  // Only highlight/scroll timestamps when lyrics are genuinely time-synced
+  const isSynced = Boolean(lyrics?.synced);
+  const activeIdx = isSynced
+    ? lyrics?.lines.reduce((acc, line, idx) => {
+        if (effectiveTime >= line.timeSec - 0.15) return idx;
+        return acc;
+      }, -1) ?? -1
+    : -1;
 
   // Smooth auto-scroll active line into view
   useEffect(() => {
-    if (!shareMode && activeLineRef.current) {
+    if (isSynced && activeIdx >= 0 && !shareMode && activeLineRef.current) {
       activeLineRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-  }, [activeIdx, shareMode]);
+  }, [activeIdx, isSynced, shareMode]);
 
   const handleToggleSelectLine = (idx: number) => {
     setSelectedLines((prev) =>
@@ -98,7 +145,7 @@ export const LyricsView: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/10">
         <div className="flex items-center gap-2 text-xs text-white/75">
           <Mic2 className="w-4 h-4 text-[#1DB954]" />
-          <span>Synced Karaoke Lyrics</span>
+          <span>{isSynced ? 'Synced Karaoke Lyrics' : 'Lyrics (Unsynced)'}</span>
           {lyrics && lyrics.provider !== 'None' && (
             <>
               <span aria-hidden="true">·</span>
@@ -107,7 +154,42 @@ export const LyricsView: React.FC = () => {
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {isSynced && (
+            <div className="inline-flex items-center rounded-full bg-white/10 px-1 py-0.5 text-[11px] font-semibold text-white">
+              <button
+                onClick={() => adjustOffset(-0.5)}
+                className="px-2 py-1 hover:text-[#1DB954] cursor-pointer"
+                title="Delay lyrics by 0.5s"
+              >
+                -0.5s
+              </button>
+              <button
+                onClick={resetOffset}
+                className="px-1.5 py-1 text-white/80 hover:text-white cursor-pointer"
+                title="Reset sync offset"
+              >
+                {syncOffsetSec === 0 ? '0.0s' : `${syncOffsetSec > 0 ? '+' : ''}${syncOffsetSec.toFixed(1)}s`}
+              </button>
+              <button
+                onClick={() => adjustOffset(0.5)}
+                className="px-2 py-1 hover:text-[#1DB954] cursor-pointer"
+                title="Show lyrics 0.5s sooner"
+              >
+                +0.5s
+              </button>
+            </div>
+          )}
+
+          <button
+            onClick={() => loadLyrics(true)}
+            disabled={loading}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
+            title="Retry searching lyrics providers"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+
           <button
             onClick={() => updateSettings({ romanizeLyrics: !romanize })}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
@@ -161,19 +243,26 @@ export const LyricsView: React.FC = () => {
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-16 text-white/70 text-sm">
             <Loader2 className="w-5 h-5 animate-spin text-[#1DB954]" />
-            <span>Searching LRCLIB & Lyrics.ovh...</span>
+            <span>Searching LRCLIB, YT Music & Lyrics.ovh...</span>
           </div>
         ) : !lyrics || lyrics.lines.length === 0 ? (
-          <div className="py-16 text-center space-y-2">
+          <div className="py-16 text-center space-y-3">
             <p className="text-base font-semibold text-white">No lyrics available for this track</p>
             <p className="text-sm text-white/60">
-              Try another track or listen to our multilingual catalog tracks to test synced karaoke & Romanize (EN).
+              Try retrying or check another version of the song.
             </p>
+            <button
+              onClick={() => loadLyrics(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1DB954] hover:bg-[#1ed760] text-black text-xs font-bold cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Retry Search
+            </button>
           </div>
         ) : (
           lyrics.lines.map((line, idx) => {
-            const isActive = idx === activeIdx;
-            const isPast = idx < activeIdx;
+            const isActive = isSynced && idx === activeIdx;
+            const isPast = isSynced && idx < activeIdx;
             const isSelected = selectedLines.includes(idx);
 
             return (
@@ -183,8 +272,8 @@ export const LyricsView: React.FC = () => {
                 onClick={() => {
                   if (shareMode) {
                     handleToggleSelectLine(idx);
-                  } else {
-                    seekTo(line.timeSec);
+                  } else if (isSynced) {
+                    seekTo(Math.max(0, line.timeSec - syncOffsetSec));
                   }
                 }}
                 className={`w-full text-left block rounded-xl px-3 py-2 transition-all cursor-pointer ${
@@ -195,13 +284,20 @@ export const LyricsView: React.FC = () => {
               >
                 <div
                   className={`text-xl sm:text-2xl md:text-3xl font-bold leading-snug tracking-tight transition-opacity ${
-                    isActive ? 'text-white opacity-100' : isPast ? 'text-white/55' : 'text-white/40'
+                    !isSynced
+                      ? 'text-white/90'
+                      : isActive
+                      ? 'text-white opacity-100'
+                      : isPast
+                      ? 'text-white/55'
+                      : 'text-white/40'
                   }`}
                 >
                   {line.words.map((word, wIdx) => {
                     const displayWord = romanize ? word.romanized || word.text : word.text;
-                    const isWordSung = isActive && currentTime >= word.startSec;
-                    const isCurrentWord = isActive && currentTime >= word.startSec && currentTime <= word.endSec + 0.15;
+                    const isWordSung = isActive && effectiveTime >= word.startSec;
+                    const isCurrentWord =
+                      isActive && effectiveTime >= word.startSec && effectiveTime <= word.endSec + 0.15;
 
                     return (
                       <span
