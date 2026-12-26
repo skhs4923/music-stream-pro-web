@@ -101,6 +101,7 @@ export const LyricsView: React.FC = () => {
 
   const activeLineRef = useRef<HTMLButtonElement | null>(null);
   const lastFetchedDurRef = useRef<number>(0);
+  const didDurationResyncRef = useRef<string | null>(null);
   const romanize = settings.romanizeLyrics;
 
   const loadLyrics = useCallback(
@@ -153,11 +154,13 @@ export const LyricsView: React.FC = () => {
   }, [currentTrack?.id]);
 
   // If the player reports a real duration that differs noticeably from the one used during lookup,
-  // re-fetch once so we match the exact track edit / music video length.
+  // re-fetch AT MOST ONCE per track so we match the exact track edit / music video length without loops.
   useEffect(() => {
     if (!currentTrack || loading || duration <= 15) return;
+    if (didDurationResyncRef.current === currentTrack.id) return;
     if (lastFetchedDurRef.current <= 10 || Math.abs(duration - lastFetchedDurRef.current) > 12) {
       const matchedDur = lyrics?.matchedDurationSec;
+      didDurationResyncRef.current = currentTrack.id;
       if (!matchedDur || Math.abs(duration - matchedDur) > 10) {
         void loadLyrics(true, duration);
       } else {

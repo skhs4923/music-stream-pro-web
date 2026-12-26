@@ -60,11 +60,16 @@ export const AudioVisualizer: React.FC<{ accentColor?: string; height?: number }
         ctx.fill();
       }
 
-      rafId = requestAnimationFrame(draw);
+      if (isPlaying) {
+        rafId = requestAnimationFrame(draw);
+      }
     };
 
-    rafId = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(rafId);
+    // Draw one frame immediately; only loop at 60fps while audio is actually playing
+    draw();
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+    };
   }, [analyserNode, isPlaying, activeEngine, accentColor]);
 
   return (

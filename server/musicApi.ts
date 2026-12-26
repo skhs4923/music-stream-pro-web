@@ -1606,7 +1606,7 @@ async function fetchYtmLyricsServer(videoId: string): Promise<ServerLyricsPayloa
       method: 'POST',
       headers,
       body: JSON.stringify({ videoId, isAudioOnly: true, context: ctx }),
-      signal: AbortSignal.timeout(6000),
+      signal: AbortSignal.timeout(3500),
     });
     if (!nextResp.ok) return null;
     const nextJson = await nextResp.json();
@@ -1617,7 +1617,7 @@ async function fetchYtmLyricsServer(videoId: string): Promise<ServerLyricsPayloa
       method: 'POST',
       headers,
       body: JSON.stringify({ browseId, context: ctx }),
-      signal: AbortSignal.timeout(6000),
+      signal: AbortSignal.timeout(3500),
     });
     if (!browseResp.ok) return null;
     const browseJson = await browseResp.json();
@@ -1720,82 +1720,82 @@ async function handleLyricsRequest(req: Request, res: Response): Promise<void> {
   const compactTitle = buildCompactVowelVariant(norm.simpleTitle);
   const headers = { 'User-Agent': 'MusicStreamPro/1.0 (Web)' };
 
-  // 1. LRCLIB exact /api/get (with duration when available)
-  let bestPlainFallback: ServerLyricsPayload | null = null;
-  if (norm.cleanArtist) {
-    const getParams = new URLSearchParams({
-      artist_name: norm.cleanArtist,
-      track_name: norm.cleanTitle,
-    });
-    if (durationSec > 10) getParams.set('duration', String(Math.round(durationSec)));
-    try {
-      const r = await fetch(`https://lrclib.net/api/get?${getParams.toString()}`, {
-        headers,
-        signal: AbortSignal.timeout(5500),
-      });
-      if (r.ok) {
-        const data = (await r.json()) as ServerLyricsCandidate;
-        const evalRes = evaluateLrcQuality(data?.syncedLyrics, data?.duration || durationSec);
-        if (evalRes.valid && data?.syncedLyrics?.trim()) {
-          const payload: ServerLyricsPayload = {
-            provider: 'LRCLIB',
-            synced: true,
-            rawLrc: data.syncedLyrics,
-            matchedDurationSec: typeof data.duration === 'number' ? data.duration : undefined,
-          };
-          SERVER_LYRICS_CACHE.set(cacheKey, { expiresAt: Date.now() + SERVER_LYRICS_TTL_MS, payload });
-          res.json(payload);
-          return;
-        }
-        if (data?.plainLyrics?.trim() && !bestPlainFallback) {
-          bestPlainFallback = { provider: 'LRCLIB', synced: false, plainLyrics: data.plainLyrics };
-        }
-      }
-    } catch {
-      // continue to search
-    }
-  }
-
-  // 2. LRCLIB /api/search with title + artist + simplified + vowel-folded + joined-word queries (e.g. Avarivara Jothe -> Avarivarajothe)
+  // Build up to 4 high-signal unique search queries (incl. vowel-folded & joined-word forms)
   const titleWords = norm.simpleTitle.split(/\s+/).filter((w) => w.length >= 2);
   const joinedFirstTwo = titleWords.length >= 2 ? `${titleWords[0]}${titleWords[1]}` : '';
   const joinedAll = titleWords.length >= 2 && titleWords.length <= 4 ? titleWords.join('') : '';
   const queries = Array.from(
     new Set(
       [
-        `${norm.cleanTitle} ${norm.cleanArtist}`.trim(),
         `${norm.simpleTitle} ${norm.primaryArtist}`.trim(),
         norm.simpleTitle,
         compactTitle && compactTitle !== norm.simpleTitle ? `${compactTitle} ${norm.primaryArtist}`.trim() : '',
-        compactTitle && compactTitle !== norm.simpleTitle ? compactTitle : '',
         joinedFirstTwo,
         joinedAll && joinedAll !== joinedFirstTwo ? joinedAll : '',
       ].filter((q) => q.length >= 2)
     )
-  );
+  ).slice(0, 4);
 
-  let bestCandidate: { score: number; cand: ServerLyricsCandidate } | null = null;
-  for (const q of queries) {
-    try {
-      const r = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, {
+  // 1. Run LRCLIB exact /api/get + all /api/search variants in PARALLEL (3.5s timeout each)
+  //    so long/unmatched YouTube titles never cause 15-60s sequential Vercel timeouts.
+  const lrcTasks: Array<Promise<{ kind: 'get' | 'search'; data: unknown } | null>> = [];
+  if (norm.cleanArtist) {
+    const getParams = new URLSearchParams({
+      artist_name: norm.cleanArtist,
+      track_name: norm.cleanTitle,
+    });
+    if (durationSec > 10 && durationSec !== 210) getParams.set('duration', String(Math.round(durationSec)));
+    lrcTasks.push(
+      fetch(`https://lrclib.net/api/get?${getParams.toString()}`, {
         headers,
-        signal: AbortSignal.timeout(6000),
-      });
-      if (!r.ok) continue;
-      const arr = (await r.json()) as ServerLyricsCandidate[];
-      if (!Array.isArray(arr) || arr.length === 0) continue;
-      for (const cand of arr) {
+        signal: AbortSignal.timeout(3500),
+      })
+        .then(async (r) => (r.ok ? { kind: 'get' as const, data: await r.json() } : null))
+        .catch(() => null)
+    );
+  }
+  for (const q of queries) {
+    lrcTasks.push(
+      fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, {
+        headers,
+        signal: AbortSignal.timeout(3500),
+      })
+        .then(async (r) => (r.ok ? { kind: 'search' as const, data: await r.json() } : null))
+        .catch(() => null)
+    );
+  }
+
+  let bestPlainFallback: ServerLyricsPayload | null = null;
+  let bestCandidate: { score: number; cand: ServerLyricsCandidate } | null = null;
+  const settled = await Promise.all(lrcTasks);
+
+  for (const item of settled) {
+    if (!item) continue;
+    if (item.kind === 'get') {
+      const data = item.data as ServerLyricsCandidate;
+      const evalRes = evaluateLrcQuality(data?.syncedLyrics, data?.duration || durationSec);
+      if (evalRes.valid && data?.syncedLyrics?.trim()) {
+        const payload: ServerLyricsPayload = {
+          provider: 'LRCLIB',
+          synced: true,
+          rawLrc: data.syncedLyrics,
+          matchedDurationSec: typeof data.duration === 'number' ? data.duration : undefined,
+        };
+        SERVER_LYRICS_CACHE.set(cacheKey, { expiresAt: Date.now() + SERVER_LYRICS_TTL_MS, payload });
+        res.json(payload);
+        return;
+      }
+      if (data?.plainLyrics?.trim() && !bestPlainFallback) {
+        bestPlainFallback = { provider: 'LRCLIB', synced: false, plainLyrics: data.plainLyrics };
+      }
+    } else if (Array.isArray(item.data)) {
+      for (const cand of item.data as ServerLyricsCandidate[]) {
         const score = scoreLrcLibCandidate(cand, norm.simpleTitle, norm.primaryArtist || norm.cleanArtist, durationSec);
         if (score < 20) continue;
         if (!bestCandidate || score > bestCandidate.score) {
           bestCandidate = { score, cand };
         }
       }
-      if (bestCandidate && bestCandidate.cand.syncedLyrics?.trim() && bestCandidate.score >= 135) {
-        break;
-      }
-    } catch {
-      // try next query
     }
   }
 
@@ -1823,24 +1823,24 @@ async function handleLyricsRequest(req: Request, res: Response): Promise<void> {
     };
   }
 
-  // 3. YouTube Music Innertube lyrics (synced timedLyricsData when present)
+  // 2. Run YouTube Music Innertube + TimedText in parallel if LRCLIB had no synced hit
   if (videoId) {
-    const ytm = await fetchYtmLyricsServer(videoId);
+    const [ytm, ytCap] = await Promise.all([
+      fetchYtmLyricsServer(videoId),
+      fetchTimedTextServer(videoId),
+    ]);
     if (ytm?.synced) {
       SERVER_LYRICS_CACHE.set(cacheKey, { expiresAt: Date.now() + SERVER_LYRICS_TTL_MS, payload: ytm });
       res.json(ytm);
       return;
     }
-    if (ytm && !bestPlainFallback) {
-      bestPlainFallback = ytm;
-    }
-
-    // 4. YouTube TimedText captions (synced)
-    const ytCap = await fetchTimedTextServer(videoId);
     if (ytCap?.synced) {
       SERVER_LYRICS_CACHE.set(cacheKey, { expiresAt: Date.now() + SERVER_LYRICS_TTL_MS, payload: ytCap });
       res.json(ytCap);
       return;
+    }
+    if (ytm && !bestPlainFallback) {
+      bestPlainFallback = ytm;
     }
   }
 
@@ -1851,7 +1851,7 @@ async function handleLyricsRequest(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  // 6. Lyrics.ovh public plain-lyrics fallback
+  // 6. Lyrics.ovh public plain-lyrics fallback (parallel, tight 3.5s timeout)
   const ovhPairs = Array.from(
     new Set(
       [
@@ -1860,30 +1860,34 @@ async function handleLyricsRequest(req: Request, res: Response): Promise<void> {
         norm.primaryArtist && compactTitle ? `${norm.primaryArtist}|||${compactTitle}` : '',
       ].filter(Boolean)
     )
-  );
-  for (const pair of ovhPairs) {
-    const [a, t] = pair.split('|||');
-    try {
-      const r = await fetch(`https://api.lyrics.ovh/v1/${encodeURIComponent(a)}/${encodeURIComponent(t)}`, {
-        signal: AbortSignal.timeout(5000),
-      });
-      if (!r.ok) continue;
-      const data = (await r.json()) as { lyrics?: string };
-      const cleaned = (data?.lyrics || '')
-        .replace(/\r\n/g, '\n')
-        .split('\n')
-        .filter((line, idx) => !(idx === 0 && /^paroles de la chanson/i.test(line)))
-        .join('\n')
-        .trim();
-      if (cleaned) {
-        const payload: ServerLyricsPayload = { provider: 'Lyrics.ovh', synced: false, plainLyrics: cleaned };
-        SERVER_LYRICS_CACHE.set(cacheKey, { expiresAt: Date.now() + SERVER_LYRICS_TTL_MS, payload });
-        res.json(payload);
-        return;
+  ).slice(0, 2);
+  const ovhResults = await Promise.all(
+    ovhPairs.map(async (pair) => {
+      const [a, t] = pair.split('|||');
+      try {
+        const r = await fetch(`https://api.lyrics.ovh/v1/${encodeURIComponent(a)}/${encodeURIComponent(t)}`, {
+          signal: AbortSignal.timeout(3500),
+        });
+        if (!r.ok) return null;
+        const data = (await r.json()) as { lyrics?: string };
+        const cleaned = (data?.lyrics || '')
+          .replace(/\r\n/g, '\n')
+          .split('\n')
+          .filter((line, idx) => !(idx === 0 && /^paroles de la chanson/i.test(line)))
+          .join('\n')
+          .trim();
+        return cleaned || null;
+      } catch {
+        return null;
       }
-    } catch {
-      // continue
-    }
+    })
+  );
+  const ovhHit = ovhResults.find(Boolean);
+  if (ovhHit) {
+    const payload: ServerLyricsPayload = { provider: 'Lyrics.ovh', synced: false, plainLyrics: ovhHit };
+    SERVER_LYRICS_CACHE.set(cacheKey, { expiresAt: Date.now() + SERVER_LYRICS_TTL_MS, payload });
+    res.json(payload);
+    return;
   }
 
   res.json({ provider: 'None', synced: false });

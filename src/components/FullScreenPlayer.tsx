@@ -100,29 +100,52 @@ export const FullScreenPlayer: React.FC<FullScreenPlayerProps> = ({
     <div
       className="fixed inset-0 z-50 flex flex-col text-white overflow-hidden bg-[#121212]"
       style={{
-        background: `radial-gradient(circle at 25% 15%, ${currentTrack.accentColor}33 0%, #141414 48%, #121212 100%)`,
+        backgroundColor: '#121212',
+        backgroundImage: `radial-gradient(circle at 25% 15%, ${currentTrack.accentColor}38 0%, #141414 52%, #121212 100%)`,
       }}
     >
-      {/* Top Bar: Playing From Header */}
+      {/* Top Bar: Playing From + Current Track Header */}
       <header className="flex items-center justify-between gap-4 px-4 sm:px-8 py-4 border-b border-white/10 shrink-0">
         <button
           onClick={() => setFullScreenOpen(false)}
-          className="w-10 h-10 rounded-full bg-black/30 hover:bg-black/50 flex items-center justify-center text-white transition-colors cursor-pointer"
+          className="w-10 h-10 rounded-full bg-black/35 hover:bg-black/55 flex items-center justify-center text-white transition-colors cursor-pointer shrink-0"
           aria-label="Minimize Now Playing"
         >
           <ChevronDown className="w-5 h-5" />
         </button>
 
-        <div className="text-center min-w-0 flex-1">
-          <p className="text-[11px] font-semibold tracking-wider text-white/65">
-            Playing from {playingFrom.type}
-          </p>
-          <p className="text-sm font-bold text-white truncate">{playingFrom.label}</p>
+        <div className="flex items-center justify-center gap-3 sm:gap-4 min-w-0 flex-1">
+          <div className="text-right min-w-0 hidden sm:block">
+            <p className="text-[11px] font-semibold tracking-wider text-white/60">
+              Playing from {playingFrom.type}
+            </p>
+            <p className="text-sm font-bold text-white truncate max-w-[200px]">{playingFrom.label}</p>
+          </div>
+
+          <span className="hidden sm:block h-7 w-px bg-white/20 shrink-0" aria-hidden="true" />
+
+          <div className="flex items-center gap-2.5 min-w-0 text-left">
+            <ArtworkImage
+              src={currentTrack.artworkUrl}
+              alt={currentTrack.title}
+              className="w-9 h-9 shrink-0 ring-1 ring-white/15"
+              rounded="rounded-md"
+            />
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-white truncate max-w-[180px] sm:max-w-[260px]">
+                {currentTrack.title}
+              </p>
+              <p className="text-[11px] font-medium text-white/65 truncate max-w-[180px] sm:max-w-[260px]">
+                <span className="sm:hidden">{playingFrom.label} · </span>
+                {currentTrack.artist}
+              </p>
+            </div>
+          </div>
         </div>
 
         <button
           onClick={() => onOpenTrackMenu(currentTrack)}
-          className="w-10 h-10 rounded-full bg-black/30 hover:bg-black/50 flex items-center justify-center text-white transition-colors cursor-pointer"
+          className="w-10 h-10 rounded-full bg-black/35 hover:bg-black/55 flex items-center justify-center text-white transition-colors cursor-pointer shrink-0"
           aria-label="Track options"
         >
           <MoreHorizontal className="w-5 h-5" />
