@@ -44,10 +44,15 @@ function MusicStreamAppShell() {
   // Activate subtle winter frost theme automatically through December 31, 2026
   React.useEffect(() => {
     const syncWinterAttr = () => {
-      if (isWinterThemeActive()) {
+      const active = isWinterThemeActive();
+      if (active) {
         document.documentElement.setAttribute('data-winter', 'true');
       } else {
         document.documentElement.removeAttribute('data-winter');
+      }
+      const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"][type="image/svg+xml"]');
+      if (favicon) {
+        favicon.href = active ? '/logo-winter.svg' : '/favicon.svg';
       }
     };
     syncWinterAttr();
@@ -107,9 +112,11 @@ function MusicStreamAppShell() {
               className="flex items-center gap-2.5 text-left cursor-pointer"
             >
               <img
-                src="/logo.svg"
+                src={isWinterThemeActive() ? '/logo-winter.svg' : '/logo.svg'}
                 alt="Music Stream Pro"
-                className="w-9 h-9 rounded-lg shadow-lg shadow-[#1DB954]/20 shrink-0"
+                className={`w-9 h-9 rounded-lg shadow-lg shrink-0 ${
+                  isWinterThemeActive() ? 'shadow-[#38BDF8]/30' : 'shadow-[#1DB954]/20'
+                }`}
               />
               <span className="font-display text-base font-extrabold tracking-tight text-white whitespace-nowrap">
                 Music Stream Pro
@@ -211,9 +218,11 @@ function MusicStreamAppShell() {
                 className="md:hidden flex items-center gap-2 text-white font-display font-extrabold text-sm whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <img
-                  src="/logo.svg"
+                  src={isWinterThemeActive() ? '/logo-winter.svg' : '/logo.svg'}
                   alt="Music Stream Pro"
-                  className="w-7 h-7 rounded-md shadow-md shadow-[#1DB954]/20 shrink-0"
+                  className={`w-7 h-7 rounded-md shadow-md shrink-0 ${
+                    isWinterThemeActive() ? 'shadow-[#38BDF8]/30' : 'shadow-[#1DB954]/20'
+                  }`}
                 />
                 Music Stream Pro
               </button>

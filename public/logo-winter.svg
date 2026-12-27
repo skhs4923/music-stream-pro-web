@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <radialGradient id="winterBg" cx="50%" cy="44%" r="60%">
+      <stop offset="0%" stop-color="#143652"/>
+      <stop offset="65%" stop-color="#091B2C"/>
+      <stop offset="100%" stop-color="#06101B"/>
+    </radialGradient>
+    <linearGradient id="iceHexFill" x1="20%" y1="12%" x2="82%" y2="88%">
+      <stop offset="0%" stop-color="#1D4B6A"/>
+      <stop offset="55%" stop-color="#0E2C42"/>
+      <stop offset="100%" stop-color="#081A29"/>
+    </linearGradient>
+    <linearGradient id="iceHexStroke" x1="18%" y1="14%" x2="84%" y2="86%">
+      <stop offset="0%" stop-color="#E0F7FF"/>
+      <stop offset="40%" stop-color="#38BDF8"/>
+      <stop offset="78%" stop-color="#34F596"/>
+      <stop offset="100%" stop-color="#1DB954"/>
+    </linearGradient>
+    <linearGradient id="frostPlay" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="45%" stop-color="#BAE6FD"/>
+      <stop offset="100%" stop-color="#34F596"/>
+    </linearGradient>
+    <linearGradient id="frostBar" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#E0F2FE"/>
+      <stop offset="55%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#1DB954"/>
+    </linearGradient>
+    <linearGradient id="snowCap" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#BAE6FD"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Frosty arctic rounded tile -->
+  <rect width="1024" height="1024" rx="220" fill="url(#winterBg)"/>
+
+  <!-- Subtle falling snowflake sparkles -->
+  <circle cx="176" cy="214" r="14" fill="#E0F7FF" opacity="0.65"/>
+  <circle cx="842" cy="198" r="12" fill="#BAE6FD" opacity="0.6"/>
+  <circle cx="876" cy="790" r="15" fill="#E0F7FF" opacity="0.5"/>
+  <circle cx="152" cy="772" r="11" fill="#7DD3FC" opacity="0.55"/>
+  <circle cx="282" cy="138" r="8" fill="#FFFFFF" opacity="0.7"/>
+  <circle cx="754" cy="128" r="9" fill="#FFFFFF" opacity="0.65"/>
+  <!-- Crisp 4-point ice star top right -->
+  <path d="M812 246 L821 275 L850 284 L821 293 L812 322 L803 293 L774 284 L803 275 Z" fill="#E0F7FF" opacity="0.85"/>
+  <!-- Crisp 4-point ice star bottom left -->
+  <path d="M214 708 L220 728 L240 734 L220 740 L214 760 L208 740 L188 734 L208 728 Z" fill="#BAE6FD" opacity="0.75"/>
+
+  <!-- Soundwave frost arcs -->
+  <path d="M168 355 A380 380 0 0 0 168 669" fill="none" stroke="#7DD3FC" stroke-width="18" stroke-linecap="round" opacity="0.45"/>
+  <path d="M856 355 A380 380 0 0 1 856 669" fill="none" stroke="#7DD3FC" stroke-width="18" stroke-linecap="round" opacity="0.45"/>
+
+  <!-- Ice prism hexagon -->
+  <path d="M466 218 Q512 190 558 218 L758 334 Q804 360 804 414 L804 610 Q804 664 758 690 L558 806 Q512 834 466 806 L266 690 Q220 664 220 610 L220 414 Q220 360 266 334 Z" fill="url(#iceHexFill)" stroke="url(#iceHexStroke)" stroke-width="28" stroke-linejoin="round"/>
+
+  <!-- Play triangle -->
+  <path d="M442 342 Q418 329 418 356 L418 584 Q418 611 442 598 L646 484 Q670 470 646 456 Z" fill="url(#frostPlay)"/>
+
+  <!-- 3 equalizer bars -->
+  <rect x="424" y="646" width="38" height="68" rx="19" fill="url(#frostBar)"/>
+  <rect x="493" y="626" width="38" height="92" rx="19" fill="url(#frostBar)"/>
+  <rect x="562" y="650" width="38" height="62" rx="19" fill="url(#frostBar)"/>
+
+  <!-- Cozy fluffy snow cap resting on top ridge of hexagon -->
+  <path d="M352 292 Q368 258 408 262 Q434 216 482 214 Q512 190 546 212 Q592 214 616 254 Q656 254 674 290 Q644 300 618 286 Q590 314 556 292 Q522 316 484 292 Q450 316 416 288 Q386 306 352 292 Z" fill="url(#snowCap)"/>
+  <!-- Tiny snow drip highlight -->
+  <circle cx="484" cy="316" r="10" fill="#E0F7FF" opacity="0.9"/>
+  <circle cx="560" cy="312" r="8" fill="#BAE6FD" opacity="0.85"/>
+</svg>
