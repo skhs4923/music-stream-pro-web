@@ -32,6 +32,7 @@ import {
   LanguageOnboardingModal,
 } from './components/LanguageOnboardingModal';
 import { ArtworkImage } from './components/ArtworkImage';
+import { isWinterThemeActive, WinterYetiOverlay } from './components/WinterYetiOverlay';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 
 function MusicStreamAppShell() {
@@ -39,6 +40,20 @@ function MusicStreamAppShell() {
 
   const [route, setRoute] = useState<AppRoute>({ view: 'home' });
   const [menuTrack, setMenuTrack] = useState<{ track: Track; playlistContextId?: string } | null>(null);
+
+  // Activate subtle winter frost theme automatically through December 31, 2026
+  React.useEffect(() => {
+    const syncWinterAttr = () => {
+      if (isWinterThemeActive()) {
+        document.documentElement.setAttribute('data-winter', 'true');
+      } else {
+        document.documentElement.removeAttribute('data-winter');
+      }
+    };
+    syncWinterAttr();
+    const id = window.setInterval(syncWinterAttr, 60_000);
+    return () => window.clearInterval(id);
+  }, []);
   const [sleepModalOpen, setSleepModalOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [editingPlaylist, setEditingPlaylist] = useState<Playlist | null>(null);
@@ -339,6 +354,9 @@ function MusicStreamAppShell() {
         initialLanguages={getPreferredLanguages()}
         onComplete={() => setShowLanguageOnboarding(false)}
       />
+
+      {/* Interactive Winter Yeti Pet & Snowfall (auto-expires after Dec 31, 2026) */}
+      <WinterYetiOverlay />
 
       {/* Clean Toast Feedback */}
       {toastMessage && (

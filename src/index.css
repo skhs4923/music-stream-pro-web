@@ -97,3 +97,102 @@ input[type="range"].msp-slider:hover::-webkit-slider-thumb {
     scroll-behavior: auto !important;
   }
 }
+
+/* =========================================================================
+   Winter Theme (auto-active through Dec 31, 2026) & Interactive Yeti Pet
+   ========================================================================= */
+html[data-winter="true"],
+html[data-winter="true"] body,
+html[data-winter="true"] #root {
+  background-color: #0b1622;
+}
+
+html[data-winter="true"] body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background:
+    radial-gradient(circle at 15% 0%, rgba(125, 211, 252, 0.14) 0%, transparent 45%),
+    radial-gradient(circle at 88% 8%, rgba(56, 189, 248, 0.10) 0%, transparent 42%);
+}
+
+@keyframes msp-snow-fall {
+  0% {
+    transform: translate3d(0, -12vh, 0);
+  }
+  100% {
+    transform: translate3d(var(--msp-drift, 18px), 108vh, 0);
+  }
+}
+
+.msp-snowflake {
+  position: absolute;
+  top: -12px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, #f8fdff 0%, #bae6fd 70%, transparent 100%);
+  animation-name: msp-snow-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
+@keyframes msp-yeti-bop {
+  0%, 100% { transform: translateY(0) rotate(-1.5deg); }
+  50% { transform: translateY(-6px) rotate(1.5deg); }
+}
+@keyframes msp-yeti-breathe {
+  0%, 100% { transform: scaleY(1) translateY(0); }
+  50% { transform: scaleY(1.03) translateY(-1.5px); }
+}
+@keyframes msp-yeti-jump {
+  0%, 100% { transform: translateY(0) scale(1); }
+  30% { transform: translateY(-16px) scale(1.06); }
+  65% { transform: translateY(-3px) scale(0.98); }
+}
+@keyframes msp-yeti-dance {
+  0%, 100% { transform: translateY(0) rotate(-8deg) scale(1); }
+  25% { transform: translateY(-10px) rotate(0deg) scale(1.05); }
+  50% { transform: translateY(0) rotate(8deg) scale(1); }
+  75% { transform: translateY(-10px) rotate(0deg) scale(1.05); }
+}
+@keyframes msp-yeti-blink {
+  0%, 92%, 100% { transform: scaleY(1); }
+  95% { transform: scaleY(0.12); }
+}
+@keyframes msp-wave-left {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-22deg); }
+}
+@keyframes msp-wave-right {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(22deg); }
+}
+@keyframes msp-note-float {
+  0% { opacity: 0; transform: translateY(4px) scale(0.8); }
+  30% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-18px) translateX(6px) scale(1.1); }
+}
+@keyframes msp-burst-pop {
+  0% { opacity: 0; transform: translate(-50%, 4px) scale(0.5); }
+  35% { opacity: 1; transform: translate(-50%, -10px) scale(1.2); }
+  100% { opacity: 0; transform: translate(-50%, -26px) scale(0.9); }
+}
+@keyframes msp-pop-in {
+  0% { opacity: 0; transform: translateY(4px) scale(0.9); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.msp-yeti-bop { animation: msp-yeti-bop 0.65s ease-in-out infinite; }
+.msp-yeti-breathe { animation: msp-yeti-breathe 2.8s ease-in-out infinite; }
+.msp-yeti-jump { animation: msp-yeti-jump 0.55s ease-out 2; }
+.msp-yeti-dance { animation: msp-yeti-dance 0.6s ease-in-out infinite; }
+.msp-yeti-blink { transform-origin: 50px 44px; animation: msp-yeti-blink 4.2s infinite; }
+.msp-arm-wave-left { transform-origin: 24px 55px; animation: msp-wave-left 0.35s ease-in-out infinite; }
+.msp-arm-wave-right { transform-origin: 76px 55px; animation: msp-wave-right 0.35s ease-in-out infinite; }
+.msp-note { animation: msp-note-float 1.6s ease-out infinite; }
+.msp-note-delay { animation-delay: 0.7s; }
+.msp-zzz { animation: msp-note-float 2.2s ease-in-out infinite; }
+.msp-burst { animation: msp-burst-pop 0.9s ease-out forwards; }
+.msp-yeti-pop { animation: msp-pop-in 0.2s ease-out; }
