@@ -1,7 +1,12 @@
 import React from 'react';
 import { Cloud, Eye, Keyboard, LogIn, LogOut, Sliders, Sparkles } from 'lucide-react';
 import { useCloudLibrary } from '../context/CloudLibraryContext';
-import { isWinterThemeActive } from './WinterYetiOverlay';
+import {
+  getActiveSeasonalEvent,
+  getMsUntilNextSeasonalBoundary,
+  getSeasonalLogoPath,
+  SeasonalEvent,
+} from './WinterYetiOverlay';
 import { CURATED_TRACKS } from '../data/catalog';
 import { EqualizerPanel } from './AudioVisualizer';
 
@@ -10,6 +15,23 @@ interface SettingsViewProps {
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenShortcuts }) => {
+  const [season, setSeason] = React.useState<SeasonalEvent>(() => getActiveSeasonalEvent());
+
+  React.useEffect(() => {
+    let timeoutId: number | null = null;
+    const sync = () => {
+      setSeason(getActiveSeasonalEvent());
+      const ms = getMsUntilNextSeasonalBoundary();
+      if (ms !== null) {
+        timeoutId = window.setTimeout(sync, Math.min(ms + 50, 3_600_000));
+      }
+    };
+    sync();
+    return () => {
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
+    };
+  }, []);
+
   const {
     user,
     loginWithGoogle,
@@ -235,12 +257,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenShortcuts }) =
       <section className="bg-[#181818] border border-white/5 rounded-xl px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div className="flex items-center gap-3">
           <img
-            src={isWinterThemeActive() ? '/logo-winter.svg' : '/logo.svg'}
+            src={getSeasonalLogoPath(season)}
             alt="Music Stream Pro"
             className="w-8 h-8 rounded-lg shrink-0"
           />
           <div>
-            <p className="text-sm font-bold text-white">Music Stream Pro <span className="text-xs font-medium text-[#7DD3FC]">v2.0.0</span></p>
+            <p className="text-sm font-bold text-white">
+              Music Stream Pro{' '}
+              <span
+                className={`text-xs font-medium ${
+                  season === 'new-year'
+                    ? 'text-[#FDE68A]'
+                    : season === 'winter'
+                    ? 'text-[#7DD3FC]'
+                    : 'text-[#1DB954]'
+                }`}
+              >
+                v2.1.0
+              </span>
+            </p>
             <p className="text-xs text-[#B3B3B3]">Created by <span className="text-white font-semibold">skhs4923s</span></p>
           </div>
         </div>

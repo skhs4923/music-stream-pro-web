@@ -32,7 +32,13 @@ import {
   LanguageOnboardingModal,
 } from './components/LanguageOnboardingModal';
 import { ArtworkImage } from './components/ArtworkImage';
-import { isWinterThemeActive, WinterYetiOverlay } from './components/WinterYetiOverlay';
+import {
+  getActiveSeasonalEvent,
+  getMsUntilNextSeasonalBoundary,
+  getSeasonalLogoPath,
+  SeasonalEvent,
+  WinterYetiOverlay,
+} from './components/WinterYetiOverlay';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 
 function MusicStreamAppShell() {
@@ -40,24 +46,39 @@ function MusicStreamAppShell() {
 
   const [route, setRoute] = useState<AppRoute>({ view: 'home' });
   const [menuTrack, setMenuTrack] = useState<{ track: Track; playlistContextId?: string } | null>(null);
+  const [season, setSeason] = useState<SeasonalEvent>(() => getActiveSeasonalEvent());
 
-  // Activate subtle winter frost theme automatically through December 31, 2026
+  // Automatically flip Winter -> New Year 2027 at exact midnight (00:00:00.000 Jan 1, 2027 local time)
   React.useEffect(() => {
-    const syncWinterAttr = () => {
-      const active = isWinterThemeActive();
-      if (active) {
+    let timeoutId: number | null = null;
+    const syncSeasonAttr = () => {
+      const next = getActiveSeasonalEvent();
+      setSeason(next);
+      if (next === 'winter') {
         document.documentElement.setAttribute('data-winter', 'true');
+        document.documentElement.setAttribute('data-season', 'winter');
+      } else if (next === 'new-year') {
+        document.documentElement.removeAttribute('data-winter');
+        document.documentElement.setAttribute('data-season', 'new-year');
       } else {
         document.documentElement.removeAttribute('data-winter');
+        document.documentElement.removeAttribute('data-season');
       }
       const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"][type="image/svg+xml"]');
       if (favicon) {
-        favicon.href = active ? '/logo-winter.svg' : '/favicon.svg';
+        favicon.href = next === 'none' ? '/favicon.svg' : getSeasonalLogoPath(next);
+      }
+      const msUntilNext = getMsUntilNextSeasonalBoundary();
+      if (msUntilNext !== null) {
+        timeoutId = window.setTimeout(syncSeasonAttr, Math.min(msUntilNext + 50, 3_600_000));
       }
     };
-    syncWinterAttr();
-    const id = window.setInterval(syncWinterAttr, 60_000);
-    return () => window.clearInterval(id);
+    syncSeasonAttr();
+    const backupId = window.setInterval(syncSeasonAttr, 30_000);
+    return () => {
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
+      window.clearInterval(backupId);
+    };
   }, []);
   const [sleepModalOpen, setSleepModalOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -112,10 +133,14 @@ function MusicStreamAppShell() {
               className="flex items-center gap-2.5 text-left cursor-pointer"
             >
               <img
-                src={isWinterThemeActive() ? '/logo-winter.svg' : '/logo.svg'}
+                src={getSeasonalLogoPath(season)}
                 alt="Music Stream Pro"
                 className={`w-9 h-9 rounded-lg shadow-lg shrink-0 ${
-                  isWinterThemeActive() ? 'shadow-[#38BDF8]/30' : 'shadow-[#1DB954]/20'
+                  season === 'new-year'
+                    ? 'shadow-[#F5C451]/35'
+                    : season === 'winter'
+                    ? 'shadow-[#38BDF8]/30'
+                    : 'shadow-[#1DB954]/20'
                 }`}
               />
               <span className="font-display text-base font-extrabold tracking-tight text-white whitespace-nowrap">
@@ -218,10 +243,14 @@ function MusicStreamAppShell() {
                 className="md:hidden flex items-center gap-2 text-white font-display font-extrabold text-sm whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <img
-                  src={isWinterThemeActive() ? '/logo-winter.svg' : '/logo.svg'}
+                  src={getSeasonalLogoPath(season)}
                   alt="Music Stream Pro"
                   className={`w-7 h-7 rounded-md shadow-md shrink-0 ${
-                    isWinterThemeActive() ? 'shadow-[#38BDF8]/30' : 'shadow-[#1DB954]/20'
+                    season === 'new-year'
+                      ? 'shadow-[#F5C451]/35'
+                      : season === 'winter'
+                      ? 'shadow-[#38BDF8]/30'
+                      : 'shadow-[#1DB954]/20'
                   }`}
                 />
                 Music Stream Pro

@@ -1,18 +1,59 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePlayer } from '../context/PlayerContext';
 
-// Active automatically through December 31, 2026 (23:59:59 local time)
+// Exact local-time event boundaries:
+// - Winter runs through Dec 31, 2026 23:59:59.999
+// - New Year 2027 activates automatically at exactly 00:00:00.000 on Jan 1, 2027
+// - Cleanly reverts to default theme after Jan 7, 2027 23:59:59.999
 const WINTER_END_MS = new Date(2026, 11, 31, 23, 59, 59, 999).getTime();
+const NEW_YEAR_START_MS = new Date(2027, 0, 1, 0, 0, 0, 0).getTime();
+// Countdown / midnight greeting pill stays visible for 4 hours after midnight, then disappears
+const NEW_YEAR_PILL_END_MS = new Date(2027, 0, 1, 4, 0, 0, 0).getTime();
+const NEW_YEAR_END_MS = new Date(2027, 0, 7, 23, 59, 59, 999).getTime();
 const YETI_POS_KEY = 'music_stream_pro_yeti_pos_v1';
 const YETI_HIDDEN_KEY = 'music_stream_pro_yeti_hidden_v1';
+const NY_GREETED_KEY = 'music_stream_pro_ny_2027_greeted_v1';
+const NY_PILL_DISMISSED_KEY = 'music_stream_pro_ny_pill_dismissed_v1';
+
+export type SeasonalEvent = 'winter' | 'new-year' | 'none';
+
+export function getActiveSeasonalEvent(nowMs = Date.now()): SeasonalEvent {
+  if (nowMs <= WINTER_END_MS) return 'winter';
+  if (nowMs >= NEW_YEAR_START_MS && nowMs <= NEW_YEAR_END_MS) return 'new-year';
+  return 'none';
+}
 
 export function isWinterThemeActive(nowMs = Date.now()): boolean {
-  return nowMs <= WINTER_END_MS;
+  return getActiveSeasonalEvent(nowMs) === 'winter';
+}
+
+export function isNewYearThemeActive(nowMs = Date.now()): boolean {
+  return getActiveSeasonalEvent(nowMs) === 'new-year';
+}
+
+export function getSeasonalLogoPath(event: SeasonalEvent): string {
+  if (event === 'new-year') return '/logo-new-year.svg';
+  if (event === 'winter') return '/logo-winter.svg';
+  return '/logo.svg';
+}
+
+export function getMsUntilNextSeasonalBoundary(nowMs = Date.now()): number | null {
+  if (nowMs < NEW_YEAR_START_MS) return Math.max(0, NEW_YEAR_START_MS - nowMs);
+  if (nowMs <= NEW_YEAR_END_MS) return Math.max(0, NEW_YEAR_END_MS + 1 - nowMs);
+  return null;
+}
+
+function formatCountdown(ms: number): string {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  return [hrs, mins, secs].map((v) => String(v).padStart(2, '0')).join(':');
 }
 
 type YetiMood = 'idle' | 'happy' | 'dance' | 'treat' | 'sleepy' | 'love';
 
-const TAP_QUOTES = [
+const WINTER_TAP_QUOTES = [
   'Vibing! 🎵',
   'Chilly beats! ❄️',
   'Banger alert!',
@@ -22,41 +63,79 @@ const TAP_QUOTES = [
   'More bass! 🔊',
 ];
 
-interface SnowflakeSpec {
+const NEW_YEAR_TAP_QUOTES = [
+  'Happy 2027! 🎆',
+  'Midnight banger! 🥂',
+  'New year, new vibes! 🎶',
+  'Turn up 2027! ✨',
+  'Confetti drop! 🎉',
+  'Cheers to music! 🎧',
+  'Best year ahead! 🌟',
+];
+
+interface ParticleSpec {
   id: number;
   leftPct: number;
   sizePx: number;
+  heightPx: number;
   durationSec: number;
   delaySec: number;
   opacity: number;
   driftPx: number;
+  color: string;
+  rotateDeg: number;
 }
 
-function buildSnowflakes(count: number): SnowflakeSpec[] {
-  const list: SnowflakeSpec[] = [];
+const CONFETTI_COLORS = ['#F5C451', '#FDE68A', '#FB7185', '#A78BFA', '#34F596', '#FFFBEB'];
+
+function buildParticles(count: number): ParticleSpec[] {
+  const list: ParticleSpec[] = [];
   for (let i = 0; i < count; i++) {
-    // Deterministic pseudo-random distribution so snowflakes don't jump across re-renders
     const seed = (i + 1) * 9301 + 49297;
     const r1 = (seed % 233280) / 233280;
     const r2 = ((seed * 7) % 233280) / 233280;
     const r3 = ((seed * 13) % 233280) / 233280;
+    const sizePx = 3 + Math.round(r2 * 4);
     list.push({
       id: i,
       leftPct: Math.round(r1 * 1000) / 10,
-      sizePx: 3 + Math.round(r2 * 4),
+      sizePx,
+      heightPx: sizePx + (i % 3 === 0 ? 5 : 1),
       durationSec: 8 + Math.round(r3 * 10),
       delaySec: -Math.round(r2 * 14),
-      opacity: 0.25 + r3 * 0.45,
-      driftPx: Math.round((r1 - 0.5) * 44),
+      opacity: 0.28 + r3 * 0.48,
+      driftPx: Math.round((r1 - 0.5) * 52),
+      color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+      rotateDeg: Math.round(r2 * 360),
     });
   }
   return list;
 }
 
+const FIREWORK_BURSTS = [
+  { left: '18%', top: '22%', color: '#F5C451', delay: '0s' },
+  { left: '80%', top: '18%', color: '#FB7185', delay: '0.45s' },
+  { left: '52%', top: '15%', color: '#A78BFA', delay: '0.9s' },
+  { left: '32%', top: '34%', color: '#34F596', delay: '1.35s' },
+  { left: '72%', top: '30%', color: '#FDE68A', delay: '1.8s' },
+];
+
 export const WinterYetiOverlay: React.FC = () => {
   const { isPlaying, currentTrack } = usePlayer();
-  const [winterActive, setWinterActive] = useState<boolean>(() => isWinterThemeActive());
-  const [snowEnabled, setSnowEnabled] = useState(true);
+  const [season, setSeason] = useState<SeasonalEvent>(() => getActiveSeasonalEvent());
+  const [effectsEnabled, setEffectsEnabled] = useState(true);
+  const [showMidnightBurst, setShowMidnightBurst] = useState(false);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [pillDismissed, setPillDismissed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(NY_PILL_DISMISSED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [countdownText, setCountdownText] = useState<string>(() =>
+    formatCountdown(Math.max(0, NEW_YEAR_START_MS - Date.now()))
+  );
   const [isHidden, setIsHidden] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem(YETI_HIDDEN_KEY) === '1';
@@ -69,7 +148,6 @@ export const WinterYetiOverlay: React.FC = () => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [heartsBurst, setHeartsBurst] = useState<number>(0);
 
-  // Position anchored from bottom-right as viewport offsets (right, bottom)
   const [pos, setPos] = useState<{ right: number; bottom: number }>(() => {
     try {
       const raw = window.localStorage.getItem(YETI_POS_KEY);
@@ -98,17 +176,14 @@ export const WinterYetiOverlay: React.FC = () => {
   }>({ active: false, moved: false, startX: 0, startY: 0, startRight: 20, startBottom: 112 });
   const moodTimerRef = useRef<number | null>(null);
   const bubbleTimerRef = useRef<number | null>(null);
+  const burstTimerRef = useRef<number | null>(null);
   const quoteIdxRef = useRef(0);
+  const prevSeasonRef = useRef<SeasonalEvent>(season);
 
-  const snowflakes = useMemo(() => buildSnowflakes(24), []);
-
-  // Recheck winter expiry periodically so it cleanly turns off after Dec 31, 2026
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      setWinterActive(isWinterThemeActive());
-    }, 60_000);
-    return () => window.clearInterval(id);
-  }, []);
+  const particles = useMemo(() => buildParticles(24), []);
+  const winterActive = season === 'winter';
+  const newYearActive = season === 'new-year';
+  const pillVisible = !pillDismissed && nowMs < NEW_YEAR_PILL_END_MS && (winterActive || newYearActive);
 
   const flashMood = useCallback((nextMood: YetiMood, text?: string, durationMs = 2400) => {
     if (moodTimerRef.current) window.clearTimeout(moodTimerRef.current);
@@ -125,15 +200,94 @@ export const WinterYetiOverlay: React.FC = () => {
     }
   }, []);
 
+  const triggerCelebration = useCallback(() => {
+    if (burstTimerRef.current) window.clearTimeout(burstTimerRef.current);
+    setShowMidnightBurst(true);
+    burstTimerRef.current = window.setTimeout(() => setShowMidnightBurst(false), 4500);
+    flashMood('dance', 'Happy New Year 2027! 🎆', 4200);
+    setHeartsBurst((c) => c + 1);
+  }, [flashMood]);
+
+  // Schedule exact boundary flip so Winter switches to New Year 2027 at 00:00:00.000
+  useEffect(() => {
+    let timeoutId: number | null = null;
+    const syncSeason = () => {
+      const current = Date.now();
+      setNowMs(current);
+      const next = getActiveSeasonalEvent(current);
+      setSeason(next);
+      const msUntilNext = getMsUntilNextSeasonalBoundary(current);
+      if (msUntilNext !== null) {
+        timeoutId = window.setTimeout(syncSeason, Math.min(msUntilNext + 50, 3_600_000));
+      }
+    };
+    syncSeason();
+    const backupId = window.setInterval(syncSeason, 30_000);
+    return () => {
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
+      window.clearInterval(backupId);
+    };
+  }, []);
+
+  // Celebrate live midnight transition or greet once per browser when New Year starts
+  useEffect(() => {
+    const prev = prevSeasonRef.current;
+    prevSeasonRef.current = season;
+    if (season === 'new-year') {
+      // Un-dismiss on live midnight transition so the "Happy New Year 2027!" pill appears right at 12:00 AM
+      if (prev === 'winter') {
+        setPillDismissed(false);
+        try {
+          window.localStorage.removeItem(NY_PILL_DISMISSED_KEY);
+          window.localStorage.setItem(NY_GREETED_KEY, '1');
+        } catch {
+          // ignore
+        }
+        triggerCelebration();
+      } else {
+        let alreadyGreeted = false;
+        try {
+          alreadyGreeted = window.localStorage.getItem(NY_GREETED_KEY) === '1';
+        } catch {
+          alreadyGreeted = false;
+        }
+        if (!alreadyGreeted) {
+          triggerCelebration();
+          try {
+            window.localStorage.setItem(NY_GREETED_KEY, '1');
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+  }, [season, triggerCelebration]);
+
+  // Live 1-second ticker for the visible countdown pill before midnight & exact 4:00 AM auto-hide
+  useEffect(() => {
+    if (pillDismissed || nowMs >= NEW_YEAR_PILL_END_MS) return;
+    if (winterActive) {
+      const id = window.setInterval(() => {
+        const current = Date.now();
+        setNowMs(current);
+        setCountdownText(formatCountdown(Math.max(0, NEW_YEAR_START_MS - current)));
+      }, 1000);
+      return () => window.clearInterval(id);
+    }
+    const msLeft = Math.max(0, NEW_YEAR_PILL_END_MS - Date.now());
+    const hideId = window.setTimeout(() => setNowMs(Date.now()), Math.min(msLeft + 50, 3_600_000));
+    return () => window.clearTimeout(hideId);
+  }, [pillDismissed, winterActive, nowMs]);
+
   // Gentle greeting when a new track starts while playing
   const prevTrackIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (!currentTrack?.id || !isPlaying) return;
     if (prevTrackIdRef.current && prevTrackIdRef.current !== currentTrack.id) {
-      flashMood('happy', 'Ooh, next jam! 🎧', 2200);
+      flashMood('happy', newYearActive ? 'Next 2027 jam! 🎆' : 'Ooh, next jam! 🎧', 2200);
     }
     prevTrackIdRef.current = currentTrack.id;
-  }, [currentTrack?.id, isPlaying, flashMood]);
+  }, [currentTrack?.id, isPlaying, flashMood, newYearActive]);
 
   // Become sleepy if paused for 30s
   useEffect(() => {
@@ -151,6 +305,7 @@ export const WinterYetiOverlay: React.FC = () => {
     return () => {
       if (moodTimerRef.current) window.clearTimeout(moodTimerRef.current);
       if (bubbleTimerRef.current) window.clearTimeout(bubbleTimerRef.current);
+      if (burstTimerRef.current) window.clearTimeout(burstTimerRef.current);
     };
   }, []);
 
@@ -165,7 +320,8 @@ export const WinterYetiOverlay: React.FC = () => {
   };
 
   const handleTapYeti = () => {
-    const quote = TAP_QUOTES[quoteIdxRef.current % TAP_QUOTES.length];
+    const quotes = newYearActive ? NEW_YEAR_TAP_QUOTES : WINTER_TAP_QUOTES;
+    const quote = quotes[quoteIdxRef.current % quotes.length];
     quoteIdxRef.current++;
     setHeartsBurst((c) => c + 1);
     flashMood('happy', quote, 2200);
@@ -222,29 +378,113 @@ export const WinterYetiOverlay: React.FC = () => {
   const isTreat = effectiveMood === 'treat';
   const isSleepy = effectiveMood === 'sleepy' && !isPlaying;
 
+  const accentBorder = newYearActive ? 'border-[#F5C451]/45' : 'border-[#7DD3FC]/45';
+  const panelBg = newYearActive ? 'bg-[#17122B]/95' : 'bg-[#0F2233]/95';
+
   return (
     <>
-      {/* Gentle Winter Snowfall (runs only through Dec 31, 2026) */}
-      {winterActive && snowEnabled && (
+      {/* Seasonal Atmospheric Layer: Snowfall (Winter) or Golden Confetti (New Year 2027) */}
+      {(winterActive || newYearActive) && effectsEnabled && (
         <div
           className="fixed inset-0 pointer-events-none z-[55] overflow-hidden"
           aria-hidden="true"
         >
-          {snowflakes.map((flake) => (
+          {particles.map((p) =>
+            newYearActive ? (
+              <span
+                key={p.id}
+                className="msp-confetti"
+                style={{
+                  left: `${p.leftPct}%`,
+                  width: `${p.sizePx}px`,
+                  height: `${p.heightPx}px`,
+                  backgroundColor: p.color,
+                  opacity: p.opacity,
+                  animationDuration: `${p.durationSec}s`,
+                  animationDelay: `${p.delaySec}s`,
+                  ['--msp-drift' as string]: `${p.driftPx}px`,
+                  ['--msp-rot' as string]: `${p.rotateDeg}deg`,
+                }}
+              />
+            ) : (
+              <span
+                key={p.id}
+                className="msp-snowflake"
+                style={{
+                  left: `${p.leftPct}%`,
+                  width: `${p.sizePx}px`,
+                  height: `${p.sizePx}px`,
+                  opacity: p.opacity,
+                  animationDuration: `${p.durationSec}s`,
+                  animationDelay: `${p.delaySec}s`,
+                  ['--msp-drift' as string]: `${p.driftPx}px`,
+                }}
+              />
+            )
+          )}
+        </div>
+      )}
+
+      {/* Brief Celebratory Firework Rings on Midnight Transition / Confetti Pop */}
+      {showMidnightBurst && (
+        <div
+          className="fixed inset-0 pointer-events-none z-[58] overflow-hidden"
+          aria-hidden="true"
+        >
+          {FIREWORK_BURSTS.map((b, idx) => (
             <span
-              key={flake.id}
-              className="msp-snowflake"
+              key={idx}
+              className="msp-firework-ring"
               style={{
-                left: `${flake.leftPct}%`,
-                width: `${flake.sizePx}px`,
-                height: `${flake.sizePx}px`,
-                opacity: flake.opacity,
-                animationDuration: `${flake.durationSec}s`,
-                animationDelay: `${flake.delaySec}s`,
-                ['--msp-drift' as string]: `${flake.driftPx}px`,
+                left: b.left,
+                top: b.top,
+                borderColor: b.color,
+                boxShadow: `0 0 22px ${b.color}`,
+                animationDelay: b.delay,
               }}
             />
           ))}
+        </div>
+      )}
+
+      {/* Visible Live Countdown Pill (Winter -> flips to Happy New Year 2027 at 12:00 AM, auto-hides at 4:00 AM) */}
+      {pillVisible && (
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[62] msp-ny-banner-in">
+          <div
+            className={`flex items-center gap-2.5 px-4 py-1.5 rounded-full backdrop-blur-md shadow-2xl ${
+              newYearActive
+                ? 'bg-[#191330]/95 border border-[#F5C451]/65 shadow-[#F5C451]/25'
+                : 'bg-[#0F2233]/92 border border-[#7DD3FC]/50 shadow-[#38BDF8]/20'
+            }`}
+          >
+            <span className="text-sm" aria-hidden="true">
+              {newYearActive ? '🎆' : '⏳'}
+            </span>
+            {newYearActive ? (
+              <span className="text-xs sm:text-sm font-bold text-[#FDE68A] whitespace-nowrap">
+                Happy New Year 2027!
+              </span>
+            ) : (
+              <span className="text-xs font-semibold text-[#E8F7FF] whitespace-nowrap flex items-center gap-1.5">
+                <span>New Year 2027 in</span>
+                <span className="font-mono font-bold text-[#FDE68A] tabular-nums">{countdownText}</span>
+              </span>
+            )}
+            <button
+              onClick={() => {
+                setPillDismissed(true);
+                try {
+                  window.localStorage.setItem(NY_PILL_DISMISSED_KEY, '1');
+                } catch {
+                  // ignore
+                }
+              }}
+              aria-label="Dismiss New Year countdown"
+              className="ml-0.5 text-white/55 hover:text-white text-xs cursor-pointer"
+            >
+              ✕
+            </button>
+          </div>
         </div>
       )}
 
@@ -255,9 +495,9 @@ export const WinterYetiOverlay: React.FC = () => {
           title="Wake up Yeti pet"
           aria-label="Show Yeti pet"
           style={{ right: 16, bottom: 108 }}
-          className="fixed z-[60] w-11 h-11 rounded-full bg-[#132638]/95 border border-[#7DD3FC]/40 shadow-lg flex items-center justify-center text-lg hover:scale-105 transition-transform cursor-pointer"
+          className={`fixed z-[60] w-11 h-11 rounded-full ${panelBg} border ${accentBorder} shadow-lg flex items-center justify-center text-lg hover:scale-105 transition-transform cursor-pointer`}
         >
-          ❄️
+          {newYearActive ? '🎆' : winterActive ? '❄️' : '🎧'}
         </button>
       ) : (
         <div
@@ -273,20 +513,29 @@ export const WinterYetiOverlay: React.FC = () => {
         >
           {/* Tiny reaction speech bubble */}
           {bubbleText && (
-            <div className="mb-1.5 px-2.5 py-1 rounded-full bg-[#0F2233]/95 border border-[#7DD3FC]/45 text-[11px] font-semibold text-[#E8F7FF] shadow-md whitespace-nowrap msp-yeti-pop pointer-events-none">
+            <div
+              className={`mb-1.5 px-2.5 py-1 rounded-full ${panelBg} border ${accentBorder} text-[11px] font-semibold ${
+                newYearActive ? 'text-[#FEF3C7]' : 'text-[#E8F7FF]'
+              } shadow-md whitespace-nowrap msp-yeti-pop pointer-events-none`}
+            >
               {bubbleText}
             </div>
           )}
 
           {/* Mini interaction menu */}
           {menuOpen && (
-            <div className="mb-2 p-2 rounded-2xl bg-[#0F2233]/95 border border-[#7DD3FC]/35 shadow-2xl flex flex-col gap-1 min-w-[144px]">
+            <div className={`mb-2 p-2 rounded-2xl ${panelBg} border ${accentBorder} shadow-2xl flex flex-col gap-1 min-w-[160px]`}>
+              {winterActive && (
+                <div className="px-2.5 py-1 mb-0.5 rounded-lg bg-white/5 text-[10px] font-mono font-semibold text-[#FDE68A] text-center">
+                  🎆 2027 in {countdownText}
+                </div>
+              )}
               <button
                 data-yeti-control
                 onClick={() => {
                   setMenuOpen(false);
                   setHeartsBurst((c) => c + 1);
-                  flashMood('love', 'Yay, pets! 💙', 2400);
+                  flashMood('love', newYearActive ? 'Happy 2027! 💛' : 'Yay, pets! 💙', 2400);
                 }}
                 className="px-2.5 py-1.5 rounded-lg text-left text-xs font-semibold text-white hover:bg-white/10 cursor-pointer"
               >
@@ -296,32 +545,41 @@ export const WinterYetiOverlay: React.FC = () => {
                 data-yeti-control
                 onClick={() => {
                   setMenuOpen(false);
-                  flashMood('treat', 'Warm cocoa! ☕', 2800);
+                  if (newYearActive) {
+                    triggerCelebration();
+                    flashMood('treat', 'Confetti time! 🎉', 2800);
+                  } else {
+                    flashMood('treat', 'Warm cocoa! ☕', 2800);
+                  }
                 }}
                 className="px-2.5 py-1.5 rounded-lg text-left text-xs font-semibold text-white hover:bg-white/10 cursor-pointer"
               >
-                ☕ Give Cocoa
+                {newYearActive ? '🎉 Pop Confetti' : '☕ Give Cocoa'}
               </button>
               <button
                 data-yeti-control
                 onClick={() => {
                   setMenuOpen(false);
-                  flashMood('dance', 'Woohoo! 🕺❄️', 2800);
+                  flashMood('dance', newYearActive ? 'Party mode! 🕺🎆' : 'Woohoo! 🕺❄️', 2800);
                 }}
                 className="px-2.5 py-1.5 rounded-lg text-left text-xs font-semibold text-white hover:bg-white/10 cursor-pointer"
               >
-                🕺 Snow Dance
+                {newYearActive ? '🕺 Party Dance' : '🕺 Snow Dance'}
               </button>
-              {winterActive && (
+              {(winterActive || newYearActive) && (
                 <button
                   data-yeti-control
                   onClick={() => {
-                    setSnowEnabled((s) => !s);
+                    setEffectsEnabled((s) => !s);
                     setMenuOpen(false);
                   }}
-                  className="px-2.5 py-1.5 rounded-lg text-left text-xs font-semibold text-[#BAE6FD] hover:bg-white/10 cursor-pointer"
+                  className={`px-2.5 py-1.5 rounded-lg text-left text-xs font-semibold ${
+                    newYearActive ? 'text-[#FDE68A]' : 'text-[#BAE6FD]'
+                  } hover:bg-white/10 cursor-pointer`}
                 >
-                  ❄️ Snow: {snowEnabled ? 'On' : 'Off'}
+                  {newYearActive
+                    ? `🎆 Fireworks: ${effectsEnabled ? 'On' : 'Off'}`
+                    : `❄️ Snow: ${effectsEnabled ? 'On' : 'Off'}`}
                 </button>
               )}
               <button
@@ -339,14 +597,20 @@ export const WinterYetiOverlay: React.FC = () => {
             {/* Floating music notes while playing */}
             {isPlaying && (
               <div className="absolute -top-4 left-1/2 -translate-x-1/2 pointer-events-none flex gap-2">
-                <span className="msp-note text-[#7DD3FC] text-xs font-bold">♪</span>
+                <span className={`msp-note text-xs font-bold ${newYearActive ? 'text-[#FDE68A]' : 'text-[#7DD3FC]'}`}>
+                  ♪
+                </span>
                 <span className="msp-note msp-note-delay text-[#1DB954] text-xs font-bold">♫</span>
               </div>
             )}
 
             {/* Sleepy zZz */}
             {isSleepy && (
-              <span className="absolute -top-3 right-0 pointer-events-none text-[11px] font-bold text-[#BAE6FD] msp-zzz">
+              <span
+                className={`absolute -top-3 right-0 pointer-events-none text-[11px] font-bold msp-zzz ${
+                  newYearActive ? 'text-[#FDE68A]' : 'text-[#BAE6FD]'
+                }`}
+              >
                 zZ
               </span>
             )}
@@ -357,7 +621,7 @@ export const WinterYetiOverlay: React.FC = () => {
                 key={heartsBurst}
                 className="absolute -top-5 left-1/2 -translate-x-1/2 pointer-events-none text-sm msp-burst"
               >
-                {effectiveMood === 'love' ? '💙' : '✨'}
+                {effectiveMood === 'love' ? (newYearActive ? '💛' : '💙') : newYearActive ? '🎉' : '✨'}
               </span>
             )}
 
@@ -370,7 +634,9 @@ export const WinterYetiOverlay: React.FC = () => {
               }}
               title="Yeti options"
               aria-label="Yeti pet options"
-              className="absolute -top-1 -right-1 z-10 w-5 h-5 rounded-full bg-[#0F2233]/95 border border-[#7DD3FC]/45 text-[#E8F7FF] text-[10px] leading-none flex items-center justify-center opacity-80 group-hover:opacity-100 hover:bg-[#1A3A55] cursor-pointer"
+              className={`absolute -top-1 -right-1 z-10 w-5 h-5 rounded-full ${panelBg} border ${accentBorder} ${
+                newYearActive ? 'text-[#FDE68A]' : 'text-[#E8F7FF]'
+              } text-[10px] leading-none flex items-center justify-center opacity-80 group-hover:opacity-100 hover:bg-white/15 cursor-pointer`}
             >
               ⋯
             </button>
@@ -397,34 +663,62 @@ export const WinterYetiOverlay: React.FC = () => {
 
                 {/* Left & Right fluffy arms */}
                 <g className={isHappy || isDancing ? 'msp-arm-wave-left' : ''}>
-                  <ellipse cx="22" cy="60" rx="10" ry="15" transform="rotate(24 22 60)" fill="#E0F2FE" stroke="#93C5FD" strokeWidth="1.8" />
+                  <ellipse cx="22" cy="60" rx="10" ry="15" transform="rotate(24 22 60)" fill="#E0F2FE" stroke={newYearActive ? '#FDE68A' : '#93C5FD'} strokeWidth="1.8" />
                 </g>
                 <g className={isHappy || isDancing ? 'msp-arm-wave-right' : ''}>
-                  <ellipse cx="78" cy="60" rx="10" ry="15" transform="rotate(-24 78 60)" fill="#E0F2FE" stroke="#93C5FD" strokeWidth="1.8" />
+                  <ellipse cx="78" cy="60" rx="10" ry="15" transform="rotate(-24 78 60)" fill="#E0F2FE" stroke={newYearActive ? '#FDE68A' : '#93C5FD'} strokeWidth="1.8" />
                 </g>
 
                 {/* Cute feet */}
-                <ellipse cx="38" cy="85" rx="9" ry="5.5" fill="#93C5FD" />
-                <ellipse cx="62" cy="85" rx="9" ry="5.5" fill="#93C5FD" />
+                <ellipse cx="38" cy="85" rx="9" ry="5.5" fill={newYearActive ? '#A78BFA' : '#93C5FD'} />
+                <ellipse cx="62" cy="85" rx="9" ry="5.5" fill={newYearActive ? '#A78BFA' : '#93C5FD'} />
 
                 {/* Fluffy Yeti Body */}
                 <path
                   d="M25 56 C22 34 32 19 50 19 C68 19 78 34 75 56 C78 66 76 80 65 84 C58 87 42 87 35 84 C24 80 22 66 25 56 Z"
                   fill="#F0F9FF"
-                  stroke="#93C5FD"
+                  stroke={newYearActive ? '#FDE68A' : '#93C5FD'}
                   strokeWidth="2"
                 />
                 {/* Soft hair tuft on top */}
-                <path d="M44 19 Q50 11 54 19 Q58 14 59 20" fill="#F0F9FF" stroke="#93C5FD" strokeWidth="1.8" strokeLinecap="round" />
+                <path d="M44 19 Q50 11 54 19 Q58 14 59 20" fill="#F0F9FF" stroke={newYearActive ? '#FDE68A' : '#93C5FD'} strokeWidth="1.8" strokeLinecap="round" />
+
+                {/* New Year 2027 Party Hat */}
+                {newYearActive && (
+                  <g>
+                    <path d="M38 22 L50 -2 L62 22 Z" fill="#F5C451" stroke="#B45309" strokeWidth="1.4" strokeLinejoin="round" />
+                    <path d="M42 15 L58 15" stroke="#A78BFA" strokeWidth="3" strokeLinecap="round" />
+                    <path d="M45 8 L55 8" stroke="#FB7185" strokeWidth="2.4" strokeLinecap="round" />
+                    <circle cx="50" cy="-3" r="4" fill="#FFFBEB" stroke="#F5C451" strokeWidth="1.2" />
+                  </g>
+                )}
 
                 {/* Face oval */}
-                <ellipse cx="50" cy="46" rx="19" ry="15" fill="#BFDDF5" />
+                <ellipse cx="50" cy="46" rx="19" ry="15" fill={newYearActive ? '#E2D9FA' : '#BFDDF5'} />
 
                 {/* Headphone band */}
                 <path d="M25 46 C25 22 75 22 75 46" fill="none" stroke="#1E293B" strokeWidth="5" strokeLinecap="round" />
-                {/* Headphone ear cups (glow when playing!) */}
-                <rect x="19" y="39" width="9" height="16" rx="4.5" fill="#0F172A" stroke={isPlaying ? '#1DB954' : '#38BDF8'} strokeWidth="2.2" />
-                <rect x="72" y="39" width="9" height="16" rx="4.5" fill="#0F172A" stroke={isPlaying ? '#1DB954' : '#38BDF8'} strokeWidth="2.2" />
+                {/* Headphone ear cups */}
+                <rect
+                  x="19"
+                  y="39"
+                  width="9"
+                  height="16"
+                  rx="4.5"
+                  fill="#0F172A"
+                  stroke={isPlaying ? '#1DB954' : newYearActive ? '#F5C451' : '#38BDF8'}
+                  strokeWidth="2.2"
+                />
+                <rect
+                  x="72"
+                  y="39"
+                  width="9"
+                  height="16"
+                  rx="4.5"
+                  fill="#0F172A"
+                  stroke={isPlaying ? '#1DB954' : newYearActive ? '#F5C451' : '#38BDF8'}
+                  strokeWidth="2.2"
+                />
 
                 {/* Eyes */}
                 {isHappy || isTreat ? (
@@ -457,20 +751,42 @@ export const WinterYetiOverlay: React.FC = () => {
                   <path d="M46 52 Q50 55 54 52" fill="none" stroke="#0F172A" strokeWidth="2" strokeLinecap="round" />
                 )}
 
-                {/* Cozy winter scarf (red & green holiday stripes) */}
-                <path d="M31 61 Q50 69 69 61 L69 69 Q50 77 31 69 Z" fill="#E11D48" />
-                <path d="M40 65 L40 72 M50 67 L50 74 M60 65 L60 72" stroke="#1DB954" strokeWidth="2.5" />
-                <path d="M58 68 L64 81 L55 82 L52 69 Z" fill="#E11D48" />
-                <path d="M54 78 L63 77" stroke="#F8FAFC" strokeWidth="2" />
-
-                {/* Cocoa mug when fed treat */}
-                {isTreat && (
-                  <g transform="translate(68 58)">
-                    <rect x="0" y="3" width="12" height="10" rx="2" fill="#92400E" stroke="#FDE68A" strokeWidth="1.2" />
-                    <path d="M12 5 Q16 5 16 8 Q16 11 12 11" fill="none" stroke="#FDE68A" strokeWidth="1.3" />
-                    <path d="M4 1 Q2 -2 4 -4 M8 1 Q6 -2 8 -4" fill="none" stroke="#E0F2FE" strokeWidth="1.2" strokeLinecap="round" />
-                  </g>
+                {/* Scarf: Midnight Gold & Violet for New Year 2027, Red & Green for Winter */}
+                {newYearActive ? (
+                  <>
+                    <path d="M31 61 Q50 69 69 61 L69 69 Q50 77 31 69 Z" fill="#6D28D9" />
+                    <path d="M40 65 L40 72 M50 67 L50 74 M60 65 L60 72" stroke="#F5C451" strokeWidth="2.6" />
+                    <path d="M58 68 L64 81 L55 82 L52 69 Z" fill="#6D28D9" />
+                    <path d="M54 78 L63 77" stroke="#FDE68A" strokeWidth="2" />
+                    {/* Tiny gold bowtie accent */}
+                    <path d="M43 65 L50 68 L43 71 Z M57 65 L50 68 L57 71 Z" fill="#F5C451" />
+                    <circle cx="50" cy="68" r="2.2" fill="#FFFBEB" />
+                  </>
+                ) : (
+                  <>
+                    <path d="M31 61 Q50 69 69 61 L69 69 Q50 77 31 69 Z" fill="#E11D48" />
+                    <path d="M40 65 L40 72 M50 67 L50 74 M60 65 L60 72" stroke="#1DB954" strokeWidth="2.5" />
+                    <path d="M58 68 L64 81 L55 82 L52 69 Z" fill="#E11D48" />
+                    <path d="M54 78 L63 77" stroke="#F8FAFC" strokeWidth="2" />
+                  </>
                 )}
+
+                {/* Treat prop: Confetti Popper (New Year) or Cocoa Mug (Winter) */}
+                {isTreat &&
+                  (newYearActive ? (
+                    <g transform="translate(68 56)">
+                      <path d="M2 15 L12 6 L16 12 Z" fill="#F5C451" stroke="#B45309" strokeWidth="1" />
+                      <circle cx="14" cy="2" r="1.8" fill="#FB7185" />
+                      <circle cx="19" cy="6" r="1.6" fill="#34F596" />
+                      <circle cx="10" cy="0" r="1.5" fill="#A78BFA" />
+                    </g>
+                  ) : (
+                    <g transform="translate(68 58)">
+                      <rect x="0" y="3" width="12" height="10" rx="2" fill="#92400E" stroke="#FDE68A" strokeWidth="1.2" />
+                      <path d="M12 5 Q16 5 16 8 Q16 11 12 11" fill="none" stroke="#FDE68A" strokeWidth="1.3" />
+                      <path d="M4 1 Q2 -2 4 -4 M8 1 Q6 -2 8 -4" fill="none" stroke="#E0F2FE" strokeWidth="1.2" strokeLinecap="round" />
+                    </g>
+                  ))}
               </svg>
             </div>
           </div>

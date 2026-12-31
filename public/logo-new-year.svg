@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <radialGradient id="nyBg" cx="50%" cy="42%" r="62%">
+      <stop offset="0%" stop-color="#271B4D"/>
+      <stop offset="58%" stop-color="#110E24"/>
+      <stop offset="100%" stop-color="#07060F"/>
+    </radialGradient>
+    <radialGradient id="nyGlow" cx="50%" cy="46%" r="48%">
+      <stop offset="0%" stop-color="#F5C451" stop-opacity="0.24"/>
+      <stop offset="55%" stop-color="#A78BFA" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="nyHexFill" x1="18%" y1="12%" x2="84%" y2="88%">
+      <stop offset="0%" stop-color="#2B1F54"/>
+      <stop offset="55%" stop-color="#161130"/>
+      <stop offset="100%" stop-color="#0B081B"/>
+    </linearGradient>
+    <linearGradient id="nyHexStroke" x1="16%" y1="12%" x2="84%" y2="88%">
+      <stop offset="0%" stop-color="#FFF7D6"/>
+      <stop offset="35%" stop-color="#F5C451"/>
+      <stop offset="70%" stop-color="#A78BFA"/>
+      <stop offset="100%" stop-color="#1DB954"/>
+    </linearGradient>
+    <linearGradient id="nyPlay" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFBEB"/>
+      <stop offset="48%" stop-color="#F5C451"/>
+      <stop offset="100%" stop-color="#FB7185"/>
+    </linearGradient>
+    <linearGradient id="nyBar" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="52%" stop-color="#F5C451"/>
+      <stop offset="100%" stop-color="#1DB954"/>
+    </linearGradient>
+    <linearGradient id="nyHat" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="55%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#A78BFA"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Midnight velvet rounded tile -->
+  <rect width="1024" height="1024" rx="220" fill="url(#nyBg)"/>
+  <circle cx="512" cy="480" r="440" fill="url(#nyGlow)"/>
+
+  <!-- Firework bursts & champagne confetti dots -->
+  <circle cx="176" cy="214" r="14" fill="#FDE68A" opacity="0.8"/>
+  <circle cx="842" cy="198" r="12" fill="#FB7185" opacity="0.75"/>
+  <circle cx="876" cy="790" r="15" fill="#F5C451" opacity="0.65"/>
+  <circle cx="152" cy="772" r="11" fill="#A78BFA" opacity="0.75"/>
+  <circle cx="282" cy="138" r="8" fill="#FFFBEB" opacity="0.85"/>
+  <circle cx="754" cy="128" r="9" fill="#FDE68A" opacity="0.8"/>
+
+  <!-- Golden confetti ribbons -->
+  <rect x="192" y="294" width="34" height="12" rx="6" transform="rotate(-28 209 300)" fill="#F5C451" opacity="0.85"/>
+  <rect x="786" y="692" width="36" height="12" rx="6" transform="rotate(32 804 698)" fill="#FB7185" opacity="0.8"/>
+  <rect x="242" y="810" width="32" height="11" rx="5.5" transform="rotate(22 258 815)" fill="#34F596" opacity="0.75"/>
+  <rect x="738" y="218" width="28" height="10" rx="5" transform="rotate(-38 752 223)" fill="#A78BFA" opacity="0.85"/>
+
+  <!-- Crisp 4-point starburst fireworks -->
+  <path d="M812 246 L822 277 L854 287 L822 297 L812 328 L802 297 L770 287 L802 277 Z" fill="#FDE68A" opacity="0.95"/>
+  <path d="M214 704 L221 726 L243 733 L221 740 L214 762 L207 740 L185 733 L207 726 Z" fill="#FB7185" opacity="0.85"/>
+  <path d="M312 204 L317 219 L332 224 L317 229 L312 244 L307 229 L292 224 L307 219 Z" fill="#FFFBEB" opacity="0.9"/>
+
+  <!-- Soundwave champagne arcs -->
+  <path d="M168 355 A380 380 0 0 0 168 669" fill="none" stroke="#F5C451" stroke-width="18" stroke-linecap="round" opacity="0.5"/>
+  <path d="M856 355 A380 380 0 0 1 856 669" fill="none" stroke="#A78BFA" stroke-width="18" stroke-linecap="round" opacity="0.55"/>
+
+  <!-- New Year prism hexagon -->
+  <path d="M466 218 Q512 190 558 218 L758 334 Q804 360 804 414 L804 610 Q804 664 758 690 L558 806 Q512 834 466 806 L266 690 Q220 664 220 610 L220 414 Q220 360 266 334 Z" fill="url(#nyHexFill)" stroke="url(#nyHexStroke)" stroke-width="28" stroke-linejoin="round"/>
+
+  <!-- Play triangle -->
+  <path d="M442 342 Q418 329 418 356 L418 584 Q418 611 442 598 L646 484 Q670 470 646 456 Z" fill="url(#nyPlay)"/>
+
+  <!-- 3 equalizer bars -->
+  <rect x="424" y="646" width="38" height="68" rx="19" fill="url(#nyBar)"/>
+  <rect x="493" y="626" width="38" height="92" rx="19" fill="url(#nyBar)"/>
+  <rect x="562" y="650" width="38" height="62" rx="19" fill="url(#nyBar)"/>
+
+  <!-- Subtle "2027" crown badge resting on top vertex -->
+  <rect x="426" y="156" width="172" height="68" rx="34" fill="#161130" stroke="url(#nyHat)" stroke-width="8"/>
+  <text x="512" y="204" text-anchor="middle" font-family="Plus Jakarta Sans, Inter, system-ui, sans-serif" font-weight="800" font-size="44" letter-spacing="2" fill="#FDE68A">2027</text>
+</svg>
