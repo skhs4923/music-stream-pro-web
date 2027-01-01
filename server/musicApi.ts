@@ -1,4 +1,5 @@
 import type { Express, Request, Response } from 'express';
+import { handleBugReportRequest } from './bugReport.ts';
 
 // =========================================================================
 // Types (erasable TS syntax for tsx, native Node, and Vercel serverless)
@@ -1898,4 +1899,5 @@ export function registerMusicApiRoutes(app: Express): void {
   app.get('/api/related', handleRelatedRequest);
   app.get('/api/import-spotify', handleSpotifyImportRequest);
   app.get('/api/lyrics', handleLyricsRequest);
+  app.post('/api/report-bug', handleBugReportRequest);
 }

@@ -273,7 +273,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenShortcuts }) =
                     : 'text-[#1DB954]'
                 }`}
               >
-                v2.1.0
+                v2.1.1
               </span>
             </p>
             <p className="text-xs text-[#B3B3B3]">Created by <span className="text-white font-semibold">skhs4923s</span></p>

@@ -229,12 +229,12 @@ export const WinterYetiOverlay: React.FC = () => {
     };
   }, []);
 
-  // Celebrate live midnight transition or greet once per browser when New Year starts
+  // Play fireworks + golden confetti only for ~5 seconds on app open during New Year 2027
+  // (or right at the live midnight transition), then fade out cleanly.
   useEffect(() => {
     const prev = prevSeasonRef.current;
     prevSeasonRef.current = season;
     if (season === 'new-year') {
-      // Un-dismiss on live midnight transition so the "Happy New Year 2027!" pill appears right at 12:00 AM
       if (prev === 'winter') {
         setPillDismissed(false);
         try {
@@ -245,21 +245,17 @@ export const WinterYetiOverlay: React.FC = () => {
         }
         triggerCelebration();
       } else {
-        let alreadyGreeted = false;
+        if (burstTimerRef.current) window.clearTimeout(burstTimerRef.current);
+        setShowMidnightBurst(true);
+        burstTimerRef.current = window.setTimeout(() => setShowMidnightBurst(false), 5000);
         try {
-          alreadyGreeted = window.localStorage.getItem(NY_GREETED_KEY) === '1';
+          window.localStorage.setItem(NY_GREETED_KEY, '1');
         } catch {
-          alreadyGreeted = false;
-        }
-        if (!alreadyGreeted) {
-          triggerCelebration();
-          try {
-            window.localStorage.setItem(NY_GREETED_KEY, '1');
-          } catch {
-            // ignore
-          }
+          // ignore
         }
       }
+    } else {
+      setShowMidnightBurst(false);
     }
   }, [season, triggerCelebration]);
 
@@ -383,8 +379,8 @@ export const WinterYetiOverlay: React.FC = () => {
 
   return (
     <>
-      {/* Seasonal Atmospheric Layer: Snowfall (Winter) or Golden Confetti (New Year 2027) */}
-      {(winterActive || newYearActive) && effectsEnabled && (
+      {/* Seasonal Atmospheric Layer: Snowfall (Winter) or 5s Golden Confetti burst (New Year 2027) */}
+      {((winterActive && effectsEnabled) || (newYearActive && showMidnightBurst)) && (
         <div
           className="fixed inset-0 pointer-events-none z-[55] overflow-hidden"
           aria-hidden="true"
@@ -566,21 +562,30 @@ export const WinterYetiOverlay: React.FC = () => {
               >
                 {newYearActive ? '🕺 Party Dance' : '🕺 Snow Dance'}
               </button>
-              {(winterActive || newYearActive) && (
+              {newYearActive ? (
                 <button
                   data-yeti-control
                   onClick={() => {
-                    setEffectsEnabled((s) => !s);
                     setMenuOpen(false);
+                    triggerCelebration();
                   }}
-                  className={`px-2.5 py-1.5 rounded-lg text-left text-xs font-semibold ${
-                    newYearActive ? 'text-[#FDE68A]' : 'text-[#BAE6FD]'
-                  } hover:bg-white/10 cursor-pointer`}
+                  className="px-2.5 py-1.5 rounded-lg text-left text-xs font-semibold text-[#FDE68A] hover:bg-white/10 cursor-pointer"
                 >
-                  {newYearActive
-                    ? `🎆 Fireworks: ${effectsEnabled ? 'On' : 'Off'}`
-                    : `❄️ Snow: ${effectsEnabled ? 'On' : 'Off'}`}
+                  🎆 Replay Fireworks
                 </button>
+              ) : (
+                winterActive && (
+                  <button
+                    data-yeti-control
+                    onClick={() => {
+                      setEffectsEnabled((s) => !s);
+                      setMenuOpen(false);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg text-left text-xs font-semibold text-[#BAE6FD] hover:bg-white/10 cursor-pointer"
+                  >
+                    ❄️ Snow: {effectsEnabled ? 'On' : 'Off'}
+                  </button>
+                )
               )}
               <button
                 data-yeti-control
